@@ -144,6 +144,22 @@ export const TRANSLATIONS = {
     fieldNotes: 'Personal Review / My Thoughts',
     saveTitleBtn: 'Save to Library',
 
+    enrichBtn: 'Auto-Fill (Enrich)',
+    enrichLoading: 'Searching...',
+    enrichEnterTitleFirst: 'Enter a title (or Steam URL for games) first.',
+    enrichSuccessFilled: 'Filled empty fields',
+    enrichNothingToFill: 'Match found, but all supported fields are already filled.',
+    enrichNotFound: 'Nothing found for this title.',
+    enrichMissingTmdbKey:
+      'Set your TMDB API key in Data / Backup to auto-fill Movies & Series.',
+    enrichMissingRawgKey:
+      'Add a RAWG API key in Data / Backup for full game metadata (or paste a Steam URL for cover).',
+    enrichSteamCoverOnly:
+      'Steam cover extracted. Add a RAWG API key in Data / Backup for studio, genres & description.',
+    enrichNetworkError: 'API is temporarily unavailable or request failed.',
+    enrichInvalidKey:
+      'API rejected the key (401/403). Check your key in Data / Backup.',
+
     dataModalTitle: 'Library Data, Backup & Import',
     dataModalSubtitle: 'Local-first storage with JSON & CSV import/export',
     localEditsActive: 'Local browser edits are active (overriding base library.json)',
@@ -163,9 +179,19 @@ export const TRANSLATIONS = {
     csvModeAuto: 'Auto-Detect',
     csvReplaceToggle: 'Replace existing items in target category',
     importCsvBtn: 'Select CSV File to Import',
+    apiKeysSectionTitle: '3. Optional Enrichment API Keys',
+    apiKeysSectionDesc:
+      'Stored only in your browser localStorage. Anime (AniList/Jikan), Books (Open Library), and Steam covers work without keys.',
+    tmdbKeyLabel: 'TMDB API Key or Read Token (Movies & Series)',
+    rawgKeyLabel: 'RAWG API Key (Video Games)',
+    showKeyBtn: 'Show',
+    hideKeyBtn: 'Hide',
     resetBasePrompt: 'Discard local browser edits and reload public/data/library.json?',
     resetBaseBtn: 'Reset to Base library.json',
     confirmResetBtn: 'Confirm Reset',
+    clearLibraryPrompt: 'Want to start from a completely empty catalog?',
+    clearLibraryBtn: 'Clear Library',
+    confirmClearBtn: 'Yes, Clear All',
 
     toastSaved: 'Title saved to your library!',
     toastDeleted: 'Title removed from library.',
@@ -173,6 +199,7 @@ export const TRANSLATIONS = {
     toastJsonImported: 'JSON library imported successfully!',
     toastCsvImported: 'CSV imported successfully!',
     toastReset: 'Restored base library.json data.',
+    toastCleared: 'Library cleared. You now have an empty catalog.',
     toastStorageError: 'Browser localStorage quota reached — export JSON backup to avoid data loss.',
     toastInvalidFile: 'Could not parse the selected file.',
     loadingLibrary: 'Loading library.json...',
@@ -321,6 +348,22 @@ export const TRANSLATIONS = {
     fieldNotes: 'Личные заметки / Мои мысли',
     saveTitleBtn: 'Сохранить в библиотеку',
 
+    enrichBtn: 'Автозаполнить (Enrich)',
+    enrichLoading: 'Поиск...',
+    enrichEnterTitleFirst: 'Сначала введите название (или ссылку Steam для игр).',
+    enrichSuccessFilled: 'Заполнено пустых полей',
+    enrichNothingToFill: 'Тайтл найден, но все заполняемые поля уже заполнены.',
+    enrichNotFound: 'По этому названию ничего не найдено.',
+    enrichMissingTmdbKey:
+      'Укажите ваш TMDB API ключ в окне «Данные / Бэкап» для автозаполнения фильмов и сериалов.',
+    enrichMissingRawgKey:
+      'Укажите RAWG API ключ в окне «Данные / Бэкап» для полных данных игры (или вставьте ссылку Steam для обложки).',
+    enrichSteamCoverOnly:
+      'Обложка Steam подставлена. Добавьте RAWG API ключ в «Данные / Бэкап» для студии, жанров и описания.',
+    enrichNetworkError: 'API недоступен или запрос завершился ошибкой.',
+    enrichInvalidKey:
+      'API отклонил ключ (401/403). Проверьте ключ в «Данные / Бэкап».',
+
     dataModalTitle: 'Данные библиотеки, Бэкап и Импорт',
     dataModalSubtitle: 'Локальное хранение в браузере + экспорт и импорт JSON / CSV',
     localEditsActive: 'Активны локальные правки в браузере (поверх library.json)',
@@ -340,9 +383,19 @@ export const TRANSLATIONS = {
     csvModeAuto: 'Авто-определение',
     csvReplaceToggle: 'Заменить текущие тайтлы в выбранной категории',
     importCsvBtn: 'Выбрать CSV файл для импорта',
+    apiKeysSectionTitle: '3. Опциональные API-ключи для автозаполнения',
+    apiKeysSectionDesc:
+      'Хранятся только в localStorage браузера. Аниме (AniList/Jikan), книги (Open Library) и обложки Steam работают без ключей.',
+    tmdbKeyLabel: 'TMDB API ключ или Read Token (Фильмы и сериалы)',
+    rawgKeyLabel: 'RAWG API ключ (Игры)',
+    showKeyBtn: 'Показать',
+    hideKeyBtn: 'Скрыть',
     resetBasePrompt: 'Сбросить локальные правки браузера и заново загрузить library.json?',
     resetBaseBtn: 'Сбросить к library.json',
     confirmResetBtn: 'Подтвердить сброс',
+    clearLibraryPrompt: 'Хотите начать с полностью пустого каталога?',
+    clearLibraryBtn: 'Очистить библиотеку',
+    confirmClearBtn: 'Да, очистить всё',
 
     toastSaved: 'Тайтл успешно сохранён!',
     toastDeleted: 'Тайтл удалён из библиотеки.',
@@ -350,6 +403,7 @@ export const TRANSLATIONS = {
     toastJsonImported: 'JSON библиотека успешно импортирована!',
     toastCsvImported: 'CSV таблица успешно импортирована!',
     toastReset: 'Загружена исходная база library.json.',
+    toastCleared: 'Библиотека очищена. Можно начинать с чистого листа.',
     toastStorageError: 'Память localStorage переполнена — скачайте бэкап library.json.',
     toastInvalidFile: 'Не удалось прочитать выбранный файл.',
     loadingLibrary: 'Загрузка library.json...',

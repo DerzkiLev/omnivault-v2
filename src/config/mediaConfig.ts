@@ -170,9 +170,9 @@ export const GENRE_TRANSLATIONS: Record<string, string> = {
 };
 
 export const AUTHORITY_SOURCES_BY_CAT: Record<MediaCategory, string[]> = {
-  movie: ['IMDb', 'Letterboxd', 'Metacritic', 'Kinopoisk'],
-  series: ['IMDb', 'Letterboxd', 'Metacritic', 'Kinopoisk'],
-  anime: ['MyAnimeList', 'Shikimori', 'AniList', 'IMDb'],
+  movie: ['IMDb', 'TMDB', 'Letterboxd', 'Metacritic', 'Kinopoisk'],
+  series: ['IMDb', 'TMDB', 'Letterboxd', 'Metacritic', 'Kinopoisk'],
+  anime: ['MyAnimeList', 'AniList', 'Shikimori', 'IMDb'],
   game: ['Metacritic', 'Steam', 'OpenCritic', 'IGN'],
-  book: ['Goodreads', 'FantLab', 'NYT Books'],
+  book: ['Goodreads', 'Open Library', 'FantLab', 'NYT Books'],
 };

@@ -38,6 +38,7 @@ export default function App() {
     deleteItem,
     importJsonItems,
     importCsvItems,
+    clearLibrary,
     resetToBaseLibrary,
     reloadBaseLibrary,
   } = useLibrary(handleStorageError);
@@ -121,6 +122,11 @@ export default function App() {
   const handleResetBase = async () => {
     await resetToBaseLibrary();
     showToast(t(lang, 'toastReset'), 'amber');
+  };
+
+  const handleClearLibrary = () => {
+    clearLibrary();
+    showToast(t(lang, 'toastCleared'), 'amber');
   };
 
   return (
@@ -264,6 +270,7 @@ export default function App() {
           onImportJson={handleImportJson}
           onImportCsv={handleImportCsv}
           onResetBase={handleResetBase}
+          onClearLibrary={handleClearLibrary}
           onErrorToast={(msg) => showToast(msg, 'rose')}
           onExportToast={() => showToast(t(lang, 'toastJsonExported'), 'emerald')}
         />

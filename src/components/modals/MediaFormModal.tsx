@@ -12,12 +12,14 @@ import {
   Languages,
   Layers,
   ListVideo,
+  Loader2,
   MessageSquareHeart,
   Plus,
   Sparkles,
   Star,
   Tv,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { PosterImage } from '@/components/common/PosterImage';
@@ -37,6 +39,7 @@ import type {
   MediaSubType,
 } from '@/types/media';
 import { detectGamePlatform, extractSteamAppId, getSteamCoverUrl } from '@/utils/mediaHelpers';
+import { enrichMediaMetadata } from '@/utils/enricher';
 
 interface MediaFormModalProps {
   lang: Language;
@@ -81,7 +84,7 @@ export function MediaFormModal({
   const [titleRu, setTitleRu] = useState(editItem?.titleRu ?? '');
   const [titleRomaji, setTitleRomaji] = useState(editItem?.titleRomaji ?? '');
   const [year, setYear] = useState<string>(
-    editItem?.year ? String(editItem.year) : String(new Date().getFullYear()),
+    editItem?.year ? String(editItem.year) : '',
   );
   const [status, setStatus] = useState<MediaStatus>(editItem?.status ?? 'Completed');
   const [duration, setDuration] = useState<string>(
@@ -106,8 +109,14 @@ export function MediaFormModal({
     editItem?.authoritySource || AUTHORITY_SOURCES_BY_CAT[initialCategory][0],
   );
   const [authorityRating, setAuthorityRating] = useState<number>(
-    editItem?.authorityRating ?? 8.5,
+    editItem?.authorityRating ?? 0,
   );
+
+  const [enriching, setEnriching] = useState(false);
+  const [enrichNotice, setEnrichNotice] = useState<{
+    tone: 'emerald' | 'amber' | 'rose';
+    text: string;
+  } | null>(null);
 
   const [selectedGenres, setSelectedGenres] = useState<string[]>(editItem?.genres ?? []);
   const [customGenreInput, setCustomGenreInput] = useState('');
@@ -194,6 +203,150 @@ export function MediaFormModal({
     setTags((prev) => prev.filter((tItem) => tItem !== tg));
   };
 
+  const handleEnrich = async () => {
+    const cleanTitle = title.trim();
+    const cleanStoreUrl = storeUrl.trim();
+    if (!cleanTitle && !(category === 'game' && cleanStoreUrl)) {
+      setEnrichNotice({ tone: 'amber', text: t(lang, 'enrichEnterTitleFirst') });
+      return;
+    }
+
+    setEnriching(true);
+    setEnrichNotice(null);
+
+    try {
+      const parsedYear = parseInt(year, 10);
+      const res = await enrichMediaMetadata({
+        category,
+        title: cleanTitle,
+        year: Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : null,
+        storeUrl: cleanStoreUrl,
+        lang,
+      });
+
+      if (!res.ok) {
+        if (res.code === 'missing_key') {
+          setEnrichNotice({
+            tone: 'amber',
+            text:
+              res.provider === 'tmdb'
+                ? t(lang, 'enrichMissingTmdbKey')
+                : t(lang, 'enrichMissingRawgKey'),
+          });
+        } else if (res.code === 'invalid_key') {
+          setEnrichNotice({ tone: 'rose', text: t(lang, 'enrichInvalidKey') });
+        } else if (res.code === 'not_found') {
+          setEnrichNotice({ tone: 'rose', text: t(lang, 'enrichNotFound') });
+        } else {
+          setEnrichNotice({
+            tone: 'rose',
+            text: res.detail
+              ? `${t(lang, 'enrichNetworkError')} (${res.detail})`
+              : t(lang, 'enrichNetworkError'),
+          });
+        }
+        return;
+      }
+
+      const d = res.data;
+      let filledCount = 0;
+
+      if (!titleRu.trim() && d.titleRu) {
+        setTitleRu(d.titleRu);
+        filledCount += 1;
+      }
+      if (category === 'anime' && !titleRomaji.trim() && d.titleRomaji) {
+        setTitleRomaji(d.titleRomaji);
+        filledCount += 1;
+      }
+      if (!year.trim() && d.year) {
+        setYear(String(d.year));
+        filledCount += 1;
+      }
+      if (category === 'movie' && !duration.trim() && d.duration) {
+        setDuration(String(d.duration));
+        filledCount += 1;
+      }
+      if ((category === 'series' || category === 'anime') && !seasons.trim() && d.seasons) {
+        setSeasons(String(d.seasons));
+        filledCount += 1;
+      }
+      if ((category === 'series' || category === 'anime') && !episodes.trim() && d.episodes) {
+        setEpisodes(String(d.episodes));
+        filledCount += 1;
+      }
+      if (!editItem && subType === 'live' && d.subType === 'animated') {
+        setSubType('animated');
+        filledCount += 1;
+      }
+      if (
+        (category === 'movie' || category === 'series' || category === 'anime') &&
+        !director.trim() &&
+        d.director
+      ) {
+        setDirector(d.director);
+        filledCount += 1;
+      }
+      if (
+        (category === 'movie' || category === 'series' || category === 'anime') &&
+        !actorsText.trim() &&
+        d.actors &&
+        d.actors.length > 0
+      ) {
+        setActorsText(d.actors.join(', '));
+        filledCount += 1;
+      }
+      if ((category === 'game' || category === 'anime') && !studio.trim() && d.studio) {
+        setStudio(d.studio);
+        filledCount += 1;
+      }
+      if (category === 'game' && d.platform && platform !== d.platform) {
+        setPlatform(d.platform);
+      }
+      if ((category === 'book' || category === 'anime') && !author.trim() && d.author) {
+        setAuthor(d.author);
+        filledCount += 1;
+      }
+      if (!poster.trim() && d.poster) {
+        setPoster(d.poster);
+        filledCount += 1;
+      }
+      if (!trailerUrl.trim() && d.trailerUrl) {
+        setTrailerUrl(d.trailerUrl);
+        filledCount += 1;
+      }
+      if (!description.trim() && d.description) {
+        setDescription(d.description);
+        filledCount += 1;
+      }
+      if (selectedGenres.length === 0 && d.genres && d.genres.length > 0) {
+        setSelectedGenres(d.genres);
+        filledCount += 1;
+      }
+      if (authorityRating === 0 && d.authorityRating && d.authorityRating > 0) {
+        setAuthorityRating(d.authorityRating);
+        if (d.authoritySource) setAuthoritySource(d.authoritySource);
+        filledCount += 1;
+      }
+
+      if (res.noteCode === 'steam_only') {
+        setEnrichNotice({ tone: 'amber', text: t(lang, 'enrichSteamCoverOnly') });
+      } else if (filledCount === 0) {
+        setEnrichNotice({
+          tone: 'amber',
+          text: `${res.source}: ${t(lang, 'enrichNothingToFill')}`,
+        });
+      } else {
+        setEnrichNotice({
+          tone: 'emerald',
+          text: `${res.source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})`,
+        });
+      }
+    } finally {
+      setEnriching(false);
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanTitle = title.trim();
@@ -275,15 +428,52 @@ export function MediaFormModal({
               {editItem ? t(lang, 'modalEditTitle') : t(lang, 'modalAddTitle')}
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={enriching}
+              onClick={() => void handleEnrich()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 disabled:opacity-60 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-colors"
+            >
+              {enriching ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span>{enriching ? t(lang, 'enrichLoading') : t(lang, 'enrichBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
+
+        {enrichNotice && (
+          <div
+            className={`px-6 py-2.5 border-b text-xs font-medium flex items-center justify-between gap-3 shrink-0 ${
+              enrichNotice.tone === 'emerald'
+                ? 'bg-emerald-950/70 border-emerald-500/30 text-emerald-200'
+                : enrichNotice.tone === 'amber'
+                  ? 'bg-amber-950/60 border-amber-500/30 text-amber-200'
+                  : 'bg-rose-950/70 border-rose-500/35 text-rose-200'
+            }`}
+          >
+            <span>{enrichNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setEnrichNotice(null)}
+              className="text-slate-400 hover:text-white shrink-0"
+              aria-label="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1">
           {/* Top Row: Live Poster Preview + Primary Fields */}

@@ -209,6 +209,12 @@ export function useLibrary(onStorageError?: () => void) {
     [persistLocal],
   );
 
+  const clearLibrary = useCallback(() => {
+    const now = Date.now();
+    setItems([]);
+    persistLocal([], now);
+  }, [persistLocal]);
+
   const resetToBaseLibrary = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -239,6 +245,7 @@ export function useLibrary(onStorageError?: () => void) {
     deleteItem,
     importJsonItems,
     importCsvItems,
+    clearLibrary,
     resetToBaseLibrary,
     reloadBaseLibrary: loadInitial,
   };

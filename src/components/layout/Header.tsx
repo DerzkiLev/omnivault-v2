@@ -1,0 +1,232 @@
+import { useRef, type WheelEvent } from 'react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Film,
+  Gamepad2,
+  Globe,
+  Layers,
+  LayoutGrid,
+  PlusCircle,
+  Sparkles,
+  Trophy,
+  Tv,
+} from 'lucide-react';
+import { t } from '@/i18n/translations';
+import type { ActiveTab, Language, MediaCategory } from '@/types/media';
+
+interface HeaderProps {
+  lang: Language;
+  activeCategory: ActiveTab;
+  categoryCounts: Record<'all' | MediaCategory, number>;
+  hasLocalEdits: boolean;
+  onSelectCategory: (cat: ActiveTab) => void;
+  onToggleLang: () => void;
+  onOpenDataModal: () => void;
+  onOpenAddModal: () => void;
+}
+
+export function Header({
+  lang,
+  activeCategory,
+  categoryCounts,
+  hasLocalEdits,
+  onSelectCategory,
+  onToggleLang,
+  onOpenDataModal,
+  onOpenAddModal,
+}: HeaderProps) {
+  const desktopNavRef = useRef<HTMLElement>(null);
+  const tabletNavRef = useRef<HTMLDivElement>(null);
+
+  const navItems: Array<{
+    id: ActiveTab;
+    label: string;
+    Icon: typeof LayoutGrid;
+    count?: number;
+    isSpecial?: boolean;
+  }> = [
+    { id: 'all', label: t(lang, 'navAll'), Icon: LayoutGrid, count: categoryCounts.all },
+    { id: 'movie', label: t(lang, 'navMovies'), Icon: Film, count: categoryCounts.movie },
+    { id: 'series', label: t(lang, 'navSeries'), Icon: Tv, count: categoryCounts.series },
+    { id: 'anime', label: t(lang, 'navAnime'), Icon: Sparkles, count: categoryCounts.anime },
+    { id: 'game', label: t(lang, 'navGames'), Icon: Gamepad2, count: categoryCounts.game },
+    { id: 'book', label: t(lang, 'navBooks'), Icon: BookOpen, count: categoryCounts.book },
+    { id: 'leaderboard', label: t(lang, 'navLeaderboard'), Icon: Trophy, isSpecial: true },
+  ];
+
+  const scrollNav = (delta: number) => {
+    desktopNavRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  const handleWheel = (e: WheelEvent<HTMLElement>) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.currentTarget.scrollLeft += e.deltaY;
+    }
+  };
+
+  return (
+    <header className="glass-header sticky top-0 z-40 w-full transition-all">
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
+        <div className="flex items-center justify-between h-16 sm:h-20 gap-2 xl:gap-3">
+          {/* Brand Logo */}
+          <button
+            type="button"
+            onClick={() => onSelectCategory('all')}
+            className="flex items-center gap-2.5 cursor-pointer group shrink-0 text-left"
+          >
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-cyan-500 p-[1px] shadow-glow shrink-0">
+              <div className="w-full h-full bg-vault-950 rounded-[11px] flex items-center justify-center group-hover:bg-transparent transition-colors">
+                <Layers className="w-5 h-5 text-indigo-400 group-hover:text-white transition-colors" />
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="font-display font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
+                  OmniVault
+                </span>
+                <span className="hidden 2xl:inline-block text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                  v2.0
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 hidden sm:block max-w-[165px] xl:max-w-[210px] truncate">
+                {t(lang, 'brandSubtitle')}
+              </p>
+            </div>
+          </button>
+
+          {/* Desktop Navigation Tabs */}
+          <div className="hidden lg:flex items-center gap-1 min-w-0 flex-1 max-w-xl xl:max-w-2xl">
+            <button
+              type="button"
+              onClick={() => scrollNav(-220)}
+              className="p-1.5 rounded-xl bg-vault-900/90 hover:bg-vault-800 text-slate-400 hover:text-white border border-white/10 transition-colors shrink-0"
+              aria-label="Scroll Tabs Left"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <nav
+              ref={desktopNavRef}
+              onWheel={handleWheel}
+              className="flex-1 flex items-center gap-1 p-1 rounded-2xl bg-vault-900/90 border border-white/5 min-w-0 overflow-x-auto no-scrollbar scroll-smooth"
+            >
+              {navItems.map(({ id, label, Icon, count, isSpecial }) => {
+                const isActive = activeCategory === id;
+                const activeClass = isSpecial
+                  ? isActive
+                    ? 'bg-gradient-to-r from-amber-500/25 to-orange-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+                    : 'text-amber-300/80 hover:text-amber-200 hover:bg-white/5'
+                  : isActive
+                    ? 'bg-indigo-600 text-white shadow-glow'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5';
+
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectCategory(id)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${activeClass}`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{label}</span>
+                    {count !== undefined && (
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] rounded-full font-mono ${
+                          isActive ? 'bg-black/30 text-white' : 'bg-vault-800 text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => scrollNav(220)}
+              className="p-1.5 rounded-xl bg-vault-900/90 hover:bg-vault-800 text-slate-400 hover:text-white border border-white/10 transition-colors shrink-0"
+              aria-label="Scroll Tabs Right"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Right Action Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-vault-850 hover:bg-vault-800 border border-white/10 text-xs font-mono font-bold transition-all active:scale-95 whitespace-nowrap"
+              title="Switch Language / Сменить язык"
+            >
+              <Globe className="w-3.5 h-3.5 text-indigo-400" />
+              <span className={lang === 'en' ? 'text-indigo-400 font-extrabold' : 'text-slate-500'}>
+                EN
+              </span>
+              <span className="text-slate-600">|</span>
+              <span className={lang === 'ru' ? 'text-indigo-400 font-extrabold' : 'text-slate-500'}>
+                RU
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenDataModal}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-vault-850 hover:bg-vault-800 border border-white/10 text-slate-200 text-xs font-medium transition-all hover:border-cyan-500/40 active:scale-95 whitespace-nowrap"
+              title={hasLocalEdits ? t(lang, 'localEditsBadge') : t(lang, 'dataCenterBtn')}
+            >
+              <Database className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="hidden md:inline">{t(lang, 'dataCenterBtn')}</span>
+              {hasLocalEdits && (
+                <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" title={t(lang, 'localEditsBadge')} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold text-xs shadow-glow transition-all active:scale-95 whitespace-nowrap"
+            >
+              <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{t(lang, 'addTitleBtn')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Tablet Navigation Bar */}
+        <div
+          ref={tabletNavRef}
+          onWheel={handleWheel}
+          className="flex lg:hidden overflow-x-auto no-scrollbar scroll-smooth py-2 gap-1.5 border-t border-white/5"
+        >
+          {navItems.map(({ id, label, Icon, count, isSpecial }) => {
+            const isActive = activeCategory === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectCategory(id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-500'
+                    : 'bg-vault-900/90 text-slate-300 border-white/5 hover:text-white'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${isSpecial ? 'text-amber-400' : ''}`} />
+                <span>{label}</span>
+                {count !== undefined && (
+                  <span className="text-[10px] font-mono opacity-75">({count})</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </header>
+  );
+}

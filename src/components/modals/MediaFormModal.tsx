@@ -1,0 +1,950 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  Award,
+  BookOpen,
+  Clapperboard,
+  Clock,
+  ExternalLink,
+  FileText,
+  Film,
+  Gamepad2,
+  Hash,
+  Languages,
+  Layers,
+  ListVideo,
+  MessageSquareHeart,
+  Plus,
+  Sparkles,
+  Star,
+  Tv,
+  Users,
+  X,
+} from 'lucide-react';
+import { PosterImage } from '@/components/common/PosterImage';
+import {
+  AUTHORITY_SOURCES_BY_CAT,
+  CATEGORY_GENRES,
+  GAME_PLATFORMS,
+  MEDIA_STATUSES,
+} from '@/config/mediaConfig';
+import { t, translateGenre, translateStatus } from '@/i18n/translations';
+import type {
+  ActiveTab,
+  Language,
+  MediaCategory,
+  MediaItem,
+  MediaStatus,
+  MediaSubType,
+} from '@/types/media';
+import { detectGamePlatform, extractSteamAppId, getSteamCoverUrl } from '@/utils/mediaHelpers';
+
+interface MediaFormModalProps {
+  lang: Language;
+  editItem: MediaItem | null;
+  defaultCategory: ActiveTab;
+  allKnownTags: string[];
+  allItems: MediaItem[];
+  onClose: () => void;
+  onSave: (item: MediaItem, isEdit: boolean) => void;
+}
+
+const HUNDRED_POINT_SOURCES = new Set(['Metacritic', 'Steam', 'OpenCritic']);
+
+const CATEGORY_BUTTONS: Array<{
+  id: MediaCategory;
+  labelKey: 'catMovieShort' | 'catSeriesShort' | 'catAnimeShort' | 'catGameShort' | 'catBookShort';
+  Icon: typeof Film;
+}> = [
+  { id: 'movie', labelKey: 'catMovieShort', Icon: Film },
+  { id: 'series', labelKey: 'catSeriesShort', Icon: Tv },
+  { id: 'anime', labelKey: 'catAnimeShort', Icon: Sparkles },
+  { id: 'game', labelKey: 'catGameShort', Icon: Gamepad2 },
+  { id: 'book', labelKey: 'catBookShort', Icon: BookOpen },
+];
+
+export function MediaFormModal({
+  lang,
+  editItem,
+  defaultCategory,
+  allKnownTags,
+  allItems,
+  onClose,
+  onSave,
+}: MediaFormModalProps) {
+  const initialCategory: MediaCategory =
+    editItem?.category ??
+    (defaultCategory !== 'all' && defaultCategory !== 'leaderboard' ? defaultCategory : 'movie');
+
+  const [category, setCategory] = useState<MediaCategory>(initialCategory);
+  const [subType, setSubType] = useState<MediaSubType>(editItem?.subType ?? 'live');
+  const [title, setTitle] = useState(editItem?.title ?? '');
+  const [titleRu, setTitleRu] = useState(editItem?.titleRu ?? '');
+  const [titleRomaji, setTitleRomaji] = useState(editItem?.titleRomaji ?? '');
+  const [year, setYear] = useState<string>(
+    editItem?.year ? String(editItem.year) : String(new Date().getFullYear()),
+  );
+  const [status, setStatus] = useState<MediaStatus>(editItem?.status ?? 'Completed');
+  const [duration, setDuration] = useState<string>(
+    editItem?.duration ? String(editItem.duration) : '',
+  );
+  const [seasons, setSeasons] = useState<string>(editItem?.seasons ? String(editItem.seasons) : '');
+  const [episodes, setEpisodes] = useState<string>(
+    editItem?.episodes ? String(editItem.episodes) : '',
+  );
+
+  const [director, setDirector] = useState(editItem?.director ?? '');
+  const [directorRu, setDirectorRu] = useState(editItem?.directorRu ?? '');
+  const [actorsText, setActorsText] = useState((editItem?.actors ?? []).join(', '));
+  const [studio, setStudio] = useState(editItem?.studio ?? '');
+  const [platform, setPlatform] = useState(editItem?.platform || 'Steam');
+  const [storeUrl, setStoreUrl] = useState(editItem?.storeUrl ?? '');
+  const [author, setAuthor] = useState(editItem?.author ?? '');
+  const [authorRu, setAuthorRu] = useState(editItem?.authorRu ?? '');
+
+  const [myRating, setMyRating] = useState<number>(editItem?.myRating ?? 8.5);
+  const [authoritySource, setAuthoritySource] = useState<string>(
+    editItem?.authoritySource || AUTHORITY_SOURCES_BY_CAT[initialCategory][0],
+  );
+  const [authorityRating, setAuthorityRating] = useState<number>(
+    editItem?.authorityRating ?? 8.5,
+  );
+
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(editItem?.genres ?? []);
+  const [customGenreInput, setCustomGenreInput] = useState('');
+  const [tags, setTags] = useState<string[]>(editItem?.tags ?? []);
+  const [tagInput, setTagInput] = useState('');
+
+  const [poster, setPoster] = useState(editItem?.poster ?? '');
+  const [trailerUrl, setTrailerUrl] = useState(editItem?.trailerUrl ?? '');
+  const [description, setDescription] = useState(editItem?.description ?? '');
+  const [notes, setNotes] = useState(editItem?.notes ?? '');
+
+  const availableCategoryGenres = useMemo(() => {
+    const set = new Set<string>(CATEGORY_GENRES[category]);
+    for (const item of allItems) {
+      if (item.category === category) {
+        item.genres.forEach((g) => set.add(g));
+      }
+    }
+    selectedGenres.forEach((g) => set.add(g));
+    return Array.from(set);
+  }, [category, allItems, selectedGenres]);
+
+  const is100Scale = HUNDRED_POINT_SOURCES.has(authoritySource) || authorityRating > 10;
+
+  const handleCategoryChange = (nextCat: MediaCategory) => {
+    setCategory(nextCat);
+    const sources = AUTHORITY_SOURCES_BY_CAT[nextCat];
+    if (!sources.includes(authoritySource)) {
+      const nextSource = sources[0];
+      setAuthoritySource(nextSource);
+      if (HUNDRED_POINT_SOURCES.has(nextSource) && authorityRating > 0 && authorityRating <= 10) {
+        setAuthorityRating(Math.round(authorityRating * 10));
+      } else if (!HUNDRED_POINT_SOURCES.has(nextSource) && authorityRating > 10) {
+        setAuthorityRating(Number((authorityRating / 10).toFixed(1)));
+      }
+    }
+  };
+
+  const handleAuthoritySourceChange = (nextSource: string) => {
+    setAuthoritySource(nextSource);
+    if (HUNDRED_POINT_SOURCES.has(nextSource) && authorityRating > 0 && authorityRating <= 10) {
+      setAuthorityRating(Math.round(authorityRating * 10));
+    } else if (!HUNDRED_POINT_SOURCES.has(nextSource) && authorityRating > 10) {
+      setAuthorityRating(Number((authorityRating / 10).toFixed(1)));
+    }
+  };
+
+  const handleStoreUrlChange = (url: string) => {
+    setStoreUrl(url);
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    setPlatform(detectGamePlatform(trimmed));
+    const appId = extractSteamAppId(trimmed);
+    if (appId && !poster.trim()) {
+      setPoster(getSteamCoverUrl(appId));
+    }
+  };
+
+  const toggleGenre = (genre: string) => {
+    setSelectedGenres((prev) =>
+      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre],
+    );
+  };
+
+  const addCustomGenre = () => {
+    const val = customGenreInput.trim();
+    if (!val) return;
+    if (!selectedGenres.includes(val)) {
+      setSelectedGenres((prev) => [...prev, val]);
+    }
+    setCustomGenreInput('');
+  };
+
+  const addTag = (rawTag: string) => {
+    const clean = rawTag.trim().replace(/^#+/, '');
+    if (!clean) return;
+    if (!tags.includes(clean)) {
+      setTags((prev) => [...prev, clean]);
+    }
+    setTagInput('');
+  };
+
+  const removeTag = (tg: string) => {
+    setTags((prev) => prev.filter((tItem) => tItem !== tg));
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
+
+    const now = Date.now();
+    const parsedYear = parseInt(year, 10);
+    const actors = actorsText
+      .split(',')
+      .map((a) => a.trim())
+      .filter(Boolean);
+
+    let finalPoster = poster.trim();
+    if (category === 'game' && !finalPoster && storeUrl.trim()) {
+      const appId = extractSteamAppId(storeUrl.trim());
+      if (appId) finalPoster = getSteamCoverUrl(appId);
+    }
+
+    const nextItem: MediaItem = {
+      id: editItem?.id || `item-${now}`,
+      updatedAt: now,
+      title: cleanTitle,
+      titleRu: titleRu.trim(),
+      titleRomaji: category === 'anime' ? titleRomaji.trim() : '',
+      category,
+      subType,
+      platform: category === 'game' ? platform : '',
+      storeUrl: category === 'game' ? storeUrl.trim() : '',
+      year: Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : null,
+      duration: category === 'movie' ? parseInt(duration, 10) || null : null,
+      seasons: category === 'series' || category === 'anime' ? parseInt(seasons, 10) || null : null,
+      episodes:
+        category === 'series' || category === 'anime' ? parseInt(episodes, 10) || null : null,
+      genres: selectedGenres,
+      tags,
+      status,
+      myRating: Number.isFinite(myRating) ? Math.min(10, Math.max(0, myRating)) : 0,
+      authorityRating: Number.isFinite(authorityRating)
+        ? Math.min(100, Math.max(0, authorityRating))
+        : 0,
+      authoritySource,
+      director: category === 'movie' || category === 'series' || category === 'anime' ? director.trim() : '',
+      directorRu:
+        category === 'movie' || category === 'series' || category === 'anime'
+          ? directorRu.trim()
+          : '',
+      actors:
+        category === 'movie' || category === 'series' || category === 'anime' ? actors : [],
+      actorsRu: editItem?.actorsRu ?? [],
+      studio: category === 'game' || category === 'anime' ? studio.trim() : '',
+      author: category === 'book' || category === 'anime' ? author.trim() : '',
+      authorRu: category === 'book' || category === 'anime' ? authorRu.trim() : '',
+      poster: finalPoster,
+      trailerUrl: trailerUrl.trim(),
+      description: description.trim(),
+      notes: notes.trim(),
+    };
+
+    onSave(nextItem, Boolean(editItem));
+  };
+
+  const suggestedTags = allKnownTags.filter((tg) => !tags.includes(tg)).slice(0, 12);
+
+  return (
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto bg-black/80 backdrop-blur-md"
+    >
+      <div className="glass-modal w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col border border-white/15">
+        {/* Modal Header */}
+        <div className="px-6 py-4 bg-vault-900/90 border-b border-white/10 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <h3 className="font-display font-bold text-lg text-white">
+              {editItem ? t(lang, 'modalEditTitle') : t(lang, 'modalAddTitle')}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1">
+          {/* Top Row: Live Poster Preview + Primary Fields */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-5">
+            <div className="sm:col-span-4 flex flex-col items-center">
+              <div className="w-40 sm:w-full aspect-[2/3] rounded-2xl overflow-hidden bg-vault-950 border border-white/10 shadow-lg relative">
+                <PosterImage
+                  src={poster}
+                  alt={title || 'OmniVault'}
+                  category={category}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute bottom-2 inset-x-2 px-2 py-1 rounded-lg bg-black/75 backdrop-blur-sm text-[10px] text-center text-slate-300 font-mono">
+                  {t(lang, 'livePosterPreview')}
+                </div>
+              </div>
+            </div>
+
+            <div className="sm:col-span-8 space-y-4">
+              {/* Category Selector */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                  {t(lang, 'fieldCategory')}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {CATEGORY_BUTTONS.map(({ id, labelKey, Icon }) => {
+                    const active = category === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => handleCategoryChange(id)}
+                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-400 shadow-glow'
+                            : 'bg-vault-950 text-slate-400 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{t(lang, labelKey)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Sub-Type Toggle */}
+              {(category === 'movie' || category === 'series' || category === 'anime') && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                    {t(lang, 'fieldSubType')}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSubType('live')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        subType === 'live'
+                          ? 'bg-indigo-600/30 text-indigo-200 border-indigo-500/50'
+                          : 'bg-vault-950 text-slate-400 border-white/10'
+                      }`}
+                    >
+                      <Clapperboard className="w-3.5 h-3.5" />
+                      <span>
+                        {category === 'anime'
+                          ? t(lang, 'subTypeAnimeSeries')
+                          : t(lang, 'subTypeLive')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubType('animated')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                        subType === 'animated'
+                          ? 'bg-purple-600/30 text-purple-200 border-purple-500/50'
+                          : 'bg-vault-950 text-slate-400 border-white/10'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>
+                        {category === 'anime'
+                          ? t(lang, 'subTypeAnimeMovie')
+                          : t(lang, 'subTypeAnimated')}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Bilingual Titles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    {t(lang, 'fieldTitleEn')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Blade Runner 2049"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    {t(lang, 'fieldTitleRu')}
+                  </label>
+                  <input
+                    type="text"
+                    value={titleRu}
+                    onChange={(e) => setTitleRu(e.target.value)}
+                    placeholder="напр. Бегущий по лезвию 2049"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              {category === 'anime' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-purple-300 mb-1 flex items-center gap-1.5">
+                    <Languages className="w-3.5 h-3.5 text-purple-400" />
+                    <span>{t(lang, 'fieldTitleRomaji')}</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={titleRomaji}
+                    onChange={(e) => setTitleRomaji(e.target.value)}
+                    placeholder="e.g. Koukaku Kidoutai"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+              )}
+
+              {/* Year & Status */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    {t(lang, 'fieldYear')}
+                  </label>
+                  <input
+                    type="number"
+                    min={1800}
+                    max={2035}
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white font-mono outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                    {t(lang, 'fieldStatus')}
+                  </label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as MediaStatus)}
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  >
+                    {MEDIA_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {translateStatus(st, lang, category)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Movie Duration OR Series/Anime Seasons & Episodes */}
+              {category === 'movie' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-indigo-300 mb-1 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{t(lang, 'fieldDuration')}</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1200}
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                    placeholder="e.g. 164"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-indigo-500/30 focus:border-indigo-500 rounded-xl text-sm text-white font-mono outline-none"
+                  />
+                </div>
+              )}
+
+              {(category === 'series' || category === 'anime') && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-purple-300 mb-1 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-purple-400" />
+                      <span>{t(lang, 'fieldSeasons')}</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={seasons}
+                      onChange={(e) => setSeasons(e.target.value)}
+                      placeholder="e.g. 2"
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white font-mono outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-purple-300 mb-1 flex items-center gap-1.5">
+                      <ListVideo className="w-3.5 h-3.5 text-purple-400" />
+                      <span>{t(lang, 'fieldEpisodes')}</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={episodes}
+                      onChange={(e) => setEpisodes(e.target.value)}
+                      placeholder="e.g. 24"
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white font-mono outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Category-Specific Creator & Cast Section */}
+          <div className="p-4 rounded-2xl bg-vault-900/70 border border-white/5 space-y-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-300">
+              <Users className="w-4 h-4" />
+              <span>
+                {category === 'game'
+                  ? t(lang, 'creatorSectionGame')
+                  : category === 'book'
+                    ? t(lang, 'creatorSectionBook')
+                    : category === 'anime'
+                      ? t(lang, 'creatorSectionAnime')
+                      : t(lang, 'creatorSectionMovie')}
+              </span>
+            </div>
+
+            {(category === 'movie' || category === 'series' || category === 'anime') && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">
+                      {category === 'anime'
+                        ? t(lang, 'fieldAnimeDirector')
+                        : t(lang, 'fieldDirector')}
+                    </label>
+                    <input
+                      type="text"
+                      value={director}
+                      onChange={(e) => setDirector(e.target.value)}
+                      placeholder="e.g. Denis Villeneuve"
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">
+                      {t(lang, 'fieldDirectorRu')}
+                    </label>
+                    <input
+                      type="text"
+                      value={directorRu}
+                      onChange={(e) => setDirectorRu(e.target.value)}
+                      placeholder="напр. Дени Вильнёв"
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                    />
+                  </div>
+                </div>
+
+                {category === 'anime' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1">Studio</label>
+                      <input
+                        type="text"
+                        value={studio}
+                        onChange={(e) => setStudio(e.target.value)}
+                        placeholder="e.g. Production I.G"
+                        className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1">
+                        {t(lang, 'fieldAuthor')}
+                      </label>
+                      <input
+                        type="text"
+                        value={author}
+                        onChange={(e) => setAuthor(e.target.value)}
+                        placeholder="Original creator / Mangaka"
+                        className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    {category === 'anime' ? t(lang, 'fieldAnimeActors') : t(lang, 'fieldActors')}
+                  </label>
+                  <input
+                    type="text"
+                    value={actorsText}
+                    onChange={(e) => setActorsText(e.target.value)}
+                    placeholder="e.g. Ryan Gosling, Harrison Ford"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {category === 'game' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">
+                      {t(lang, 'fieldStudio')}
+                    </label>
+                    <input
+                      type="text"
+                      value={studio}
+                      onChange={(e) => setStudio(e.target.value)}
+                      placeholder="e.g. CD Projekt Red, FromSoftware"
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">
+                      {t(lang, 'fieldGamePlatform')}
+                    </label>
+                    <select
+                      value={platform}
+                      onChange={(e) => setPlatform(e.target.value)}
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-emerald-500/30 focus:border-emerald-500 rounded-xl text-sm text-white outline-none"
+                    >
+                      {GAME_PLATFORMS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-emerald-300 mb-1 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{t(lang, 'fieldStoreUrl')}</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {t(lang, 'steamAutoDetectHint')}
+                    </span>
+                  </label>
+                  <input
+                    type="url"
+                    value={storeUrl}
+                    onChange={(e) => handleStoreUrlChange(e.target.value)}
+                    placeholder="https://store.steampowered.com/app/1091500/Cyberpunk_2077/"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-emerald-500/30 focus:border-emerald-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {category === 'book' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    {t(lang, 'fieldAuthor')}
+                  </label>
+                  <input
+                    type="text"
+                    value={author}
+                    onChange={(e) => setAuthor(e.target.value)}
+                    placeholder="e.g. Frank Herbert"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">
+                    {t(lang, 'fieldAuthorRu')}
+                  </label>
+                  <input
+                    type="text"
+                    value={authorRu}
+                    onChange={(e) => setAuthorRu(e.target.value)}
+                    placeholder="напр. Фрэнк Герберт"
+                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Dual Ratings Section */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-vault-900/70 border border-white/5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <Star className="w-3.5 h-3.5 fill-amber-400" />
+                  <span>{t(lang, 'fieldMyRating')}</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  step={0.1}
+                  value={myRating}
+                  onChange={(e) => setMyRating(parseFloat(e.target.value) || 0)}
+                  className="w-20 px-2.5 py-1 bg-vault-950 border border-amber-500/40 rounded-lg text-sm font-mono font-bold text-amber-300 text-center outline-none"
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={10}
+                step={0.1}
+                value={myRating}
+                onChange={(e) => setMyRating(parseFloat(e.target.value) || 0)}
+                className="w-full rating-slider-my"
+              />
+              <p className="text-[11px] text-slate-400">{t(lang, 'ratingZeroHint')}</p>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'fieldAuthRating')}</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={authoritySource}
+                    onChange={(e) => handleAuthoritySourceChange(e.target.value)}
+                    className="px-2 py-1 bg-vault-950 border border-cyan-500/30 rounded-lg text-xs font-mono text-cyan-300 outline-none"
+                  >
+                    {AUTHORITY_SOURCES_BY_CAT[category].map((src) => (
+                      <option key={src} value={src}>
+                        {src}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={is100Scale ? 1 : 0.1}
+                    value={authorityRating}
+                    onChange={(e) => setAuthorityRating(parseFloat(e.target.value) || 0)}
+                    className="w-20 px-2 py-1 bg-vault-950 border border-cyan-500/40 rounded-lg text-sm font-mono font-bold text-cyan-300 text-center outline-none"
+                  />
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={is100Scale ? 100 : 10}
+                step={is100Scale ? 1 : 0.1}
+                value={Math.min(is100Scale ? 100 : 10, authorityRating)}
+                onChange={(e) => setAuthorityRating(parseFloat(e.target.value) || 0)}
+                className="w-full rating-slider-auth"
+              />
+              <p className="text-[11px] text-slate-400">{t(lang, 'authScaleHint')}</p>
+            </div>
+          </div>
+
+          {/* Genres Multi-Select */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                {t(lang, 'fieldGenres')}
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={customGenreInput}
+                  onChange={(e) => setCustomGenreInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomGenre();
+                    }
+                  }}
+                  placeholder={t(lang, 'customGenrePlaceholder')}
+                  className="px-2.5 py-1 bg-vault-950 border border-white/10 rounded-lg text-xs text-white outline-none w-36 sm:w-44"
+                />
+                <button
+                  type="button"
+                  onClick={addCustomGenre}
+                  className="px-2.5 py-1 bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-indigo-200 rounded-lg text-xs font-semibold transition-colors"
+                >
+                  {t(lang, 'addCustomGenreBtn')}
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5 p-3 rounded-2xl bg-vault-950/80 border border-white/10 max-h-36 overflow-y-auto">
+              {availableCategoryGenres.map((genre) => {
+                const selected = selectedGenres.includes(genre);
+                return (
+                  <button
+                    key={genre}
+                    type="button"
+                    onClick={() => toggleGenre(genre)}
+                    className={`px-3 py-1 rounded-xl text-xs font-medium transition-all ${
+                      selected
+                        ? 'bg-indigo-600 text-white shadow-sm border border-indigo-400'
+                        : 'bg-vault-900 text-slate-400 hover:text-white border border-white/10'
+                    }`}
+                  >
+                    {translateGenre(genre, lang)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Personal Free-Form Tags */}
+          <div className="p-4 rounded-2xl bg-vault-900/70 border border-cyan-500/20 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                <Hash className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{t(lang, 'fieldTags')}</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      addTag(tagInput);
+                    }
+                  }}
+                  placeholder={t(lang, 'customTagPlaceholder')}
+                  className="px-2.5 py-1 bg-vault-950 border border-cyan-500/30 rounded-lg text-xs text-white outline-none w-48 sm:w-56"
+                />
+                <button
+                  type="button"
+                  onClick={() => addTag(tagInput)}
+                  className="px-2.5 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-cyan-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>{t(lang, 'addCustomGenreBtn')}</span>
+                </button>
+              </div>
+            </div>
+
+            {tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {tags.map((tg) => (
+                  <span
+                    key={tg}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                  >
+                    #{tg}
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tg)}
+                      className="hover:text-white ml-0.5"
+                      aria-label={`Remove tag ${tg}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {suggestedTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {suggestedTags.map((tg) => (
+                  <button
+                    key={`suggest-${tg}`}
+                    type="button"
+                    onClick={() => addTag(tg)}
+                    className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-950 text-slate-400 hover:text-cyan-300 border border-white/10 transition-colors"
+                  >
+                    + #{tg}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-400">{t(lang, 'tagsHint')}</p>
+          </div>
+
+          {/* Poster & Trailer URLs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                {t(lang, 'fieldPosterUrl')}
+              </label>
+              <input
+                type="url"
+                value={poster}
+                onChange={(e) => setPoster(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                {t(lang, 'fieldTrailerUrl')}
+              </label>
+              <input
+                type="url"
+                value={trailerUrl}
+                onChange={(e) => setTrailerUrl(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=..."
+                className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Description & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{t(lang, 'fieldDescription')}</span>
+              </label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none resize-y"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1 flex items-center gap-1.5">
+                <MessageSquareHeart className="w-3.5 h-3.5 text-amber-400" />
+                <span>{t(lang, 'fieldNotes')}</span>
+              </label>
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-vault-950 border border-amber-500/20 focus:border-amber-500 rounded-xl text-sm text-white outline-none resize-y"
+              />
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl bg-vault-800 hover:bg-vault-700 text-slate-300 text-sm font-medium transition-colors"
+            >
+              {t(lang, 'cancelBtn')}
+            </button>
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-semibold shadow-glow transition-all"
+            >
+              {t(lang, 'saveTitleBtn')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

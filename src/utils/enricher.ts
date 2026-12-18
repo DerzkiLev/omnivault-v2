@@ -65,13 +65,57 @@ export interface EnrichedFields {
   subType?: MediaSubType;
 }
 
+export interface EnrichSearchParams {
+  category: MediaCategory;
+  title: string;
+  year: number | null;
+  author?: string;
+  director?: string;
+  studio?: string;
+  storeUrl: string;
+  lang: Language;
+}
+
+export type EnrichResolvePayload =
+  | {
+      provider: 'openlibrary';
+      workKey?: string;
+      baseFields: EnrichedFields;
+    }
+  | {
+      provider: 'tmdb';
+      category: 'movie' | 'series';
+      tmdbId: number;
+      lang: Language;
+    }
+  | {
+      provider: 'rawg';
+      slug?: string;
+      baseFields: EnrichedFields;
+      steamPoster?: string;
+    };
+
+export interface EnrichCandidate {
+  id: string;
+  source: string;
+  title: string;
+  subtitle?: string;
+  year: number | null;
+  poster?: string;
+  rating?: string;
+  isExactMatch: boolean;
+  fields?: EnrichedFields;
+  resolvePayload?: EnrichResolvePayload;
+  noteCode?: 'steam_only';
+}
+
 export type EnrichProvider = 'tmdb' | 'rawg' | 'anilist' | 'jikan' | 'openlibrary' | 'steam';
 
-export type EnrichResult =
+export type EnrichSearchResult =
   | {
       ok: true;
       source: string;
-      data: EnrichedFields;
+      candidates: EnrichCandidate[];
       noteCode?: 'steam_only';
     }
   | {
@@ -81,7 +125,20 @@ export type EnrichResult =
       detail?: string;
     };
 
+export type EnrichResolveResult =
+  | {
+      ok: true;
+      source: string;
+      data: EnrichedFields;
+      noteCode?: 'steam_only';
+    }
+  | {
+      ok: false;
+      detail?: string;
+    };
+
 const REQUEST_TIMEOUT_MS = 10000;
+const MAX_CANDIDATES = 5;
 
 async function fetchWithTimeout(input: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
@@ -118,16 +175,76 @@ function normalizeGenreName(name: string): string {
   return name.trim();
 }
 
+function normalizeComparable(str: string): string {
+  return str
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenize(str: string): string[] {
+  const norm = normalizeComparable(str);
+  if (!norm) return [];
+  return norm.split(' ').filter((tok) => tok.length >= 2);
+}
+
+function tokenOverlapScore(query: string, target: string): number {
+  const qTokens = tokenize(query);
+  const tTokens = new Set(tokenize(target));
+  if (qTokens.length === 0 || tTokens.size === 0) return 0;
+
+  let hits = 0;
+  for (const qt of qTokens) {
+    if (tTokens.has(qt)) hits += 1;
+  }
+  return hits / qTokens.length;
+}
+
+function computeTitleScore(query: string, candidateTitle: string): { score: number; exact: boolean } {
+  const qNorm = normalizeComparable(query);
+  const cNorm = normalizeComparable(candidateTitle);
+  if (!qNorm || !cNorm) return { score: 0, exact: false };
+  if (qNorm === cNorm) return { score: 50, exact: true };
+  if (cNorm.startsWith(qNorm) || qNorm.startsWith(cNorm)) {
+    return { score: 30, exact: false };
+  }
+  if (cNorm.includes(qNorm)) {
+    return { score: 25, exact: false };
+  }
+  const overlap = tokenOverlapScore(query, candidateTitle);
+  return { score: overlap * 20, exact: false };
+}
+
+function yearProximityScore(targetYear: number | null, candidateYear: number | null): number {
+  if (!targetYear || !candidateYear) return 0;
+  const diff = Math.abs(targetYear - candidateYear);
+  if (diff === 0) return 40;
+  if (diff === 1) return 20;
+  if (diff === 2) return 5;
+  if (diff > 10) return -25;
+  return 0;
+}
+
+function isYearWithinTolerance(targetYear: number | null, candidateYear: number | null): boolean {
+  if (!targetYear) return true;
+  if (!candidateYear) return false;
+  return Math.abs(targetYear - candidateYear) <= 1;
+}
+
 // ============================================================================
-// 1. ANIME: AniList GraphQL (primary, keyless) + Jikan API v4 (fallback, keyless)
+// 1. ANIME: AniList GraphQL (primary, keyless) + Jikan API v4 (fallback)
 // ============================================================================
 interface AniListMediaNode {
+  id: number;
   title?: { romaji?: string | null; english?: string | null };
   format?: string | null;
   seasonYear?: number | null;
   episodes?: number | null;
   genres?: string[] | null;
   averageScore?: number | null;
+  popularity?: number | null;
   description?: string | null;
   coverImage?: { extraLarge?: string | null; large?: string | null } | null;
   studios?: { nodes?: Array<{ name?: string | null }> | null } | null;
@@ -135,13 +252,15 @@ interface AniListMediaNode {
 }
 
 interface JikanAnimeItem {
+  mal_id: number;
   title?: string | null;
-  title_japanese?: string | null;
+  title_english?: string | null;
   type?: string | null;
   year?: number | null;
   aired?: { prop?: { from?: { year?: number | null } } } | null;
   episodes?: number | null;
   score?: number | null;
+  members?: number | null;
   synopsis?: string | null;
   genres?: Array<{ name?: string | null }> | null;
   studios?: Array<{ name?: string | null }> | null;
@@ -149,17 +268,19 @@ interface JikanAnimeItem {
   trailer?: { youtube_id?: string | null; url?: string | null } | null;
 }
 
-async function enrichAnimeFromAniList(title: string, year: number | null): Promise<EnrichResult> {
+async function searchAniList(title: string, year: number | null): Promise<EnrichSearchResult> {
   const query = `
     query ($search: String) {
-      Page(page: 1, perPage: 5) {
+      Page(page: 1, perPage: 10) {
         media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
+          id
           title { romaji english }
           format
           seasonYear
           episodes
           genres
           averageScore
+          popularity
           description(asHtml: false)
           coverImage { extraLarge large }
           studios(isMain: true) { nodes { name } }
@@ -184,39 +305,74 @@ async function enrichAnimeFromAniList(title: string, year: number | null): Promi
     }
 
     const json = (await res.json()) as { data?: { Page?: { media?: AniListMediaNode[] } } };
-    const candidates = json.data?.Page?.media ?? [];
-    if (candidates.length === 0) {
+    const mediaList = json.data?.Page?.media ?? [];
+    if (mediaList.length === 0) {
       return { ok: false, code: 'not_found', provider: 'anilist' };
     }
 
-    const best =
-      (year
-        ? candidates.find((c) => c.seasonYear && Math.abs(c.seasonYear - year) <= 1)
-        : undefined) || candidates[0];
+    const scored = mediaList.map((node) => {
+      const eng = node.title?.english?.trim() || '';
+      const rom = node.title?.romaji?.trim() || '';
+      const engMatch = computeTitleScore(title, eng);
+      const romMatch = computeTitleScore(title, rom);
+      const bestTitleScore = Math.max(engMatch.score, romMatch.score);
+      const titleExact = engMatch.exact || romMatch.exact;
+      const candYear = node.seasonYear ?? null;
+      const popScore = Math.min(15, Math.log10((node.popularity ?? 1) + 1) * 3);
+      const totalScore = bestTitleScore + yearProximityScore(year, candYear) + popScore;
 
-    const studioName = best.studios?.nodes?.[0]?.name?.trim() || '';
-    const trailerUrl =
-      best.trailer?.site?.toLowerCase() === 'youtube' && best.trailer.id
-        ? `https://www.youtube.com/watch?v=${best.trailer.id}`
+      const studioName = node.studios?.nodes?.[0]?.name?.trim() || '';
+      const trailerUrl =
+        node.trailer?.site?.toLowerCase() === 'youtube' && node.trailer.id
+          ? `https://www.youtube.com/watch?v=${node.trailer.id}`
+          : undefined;
+      const scoreOutOf10 = node.averageScore
+        ? Number((node.averageScore / 10).toFixed(1))
         : undefined;
 
-    const data: EnrichedFields = {
-      titleRomaji: best.title?.romaji?.trim() || undefined,
-      year: best.seasonYear ?? undefined,
-      seasons: 1,
-      episodes: best.episodes ?? undefined,
-      subType: best.format === 'MOVIE' ? 'animated' : 'live',
-      genres: (best.genres ?? []).map(normalizeGenreName).filter(Boolean).slice(0, 6),
-      authorityRating: best.averageScore ? Number((best.averageScore / 10).toFixed(1)) : undefined,
-      authoritySource: best.averageScore ? 'AniList' : undefined,
-      studio: studioName || undefined,
-      director: studioName || undefined,
-      poster: best.coverImage?.extraLarge || best.coverImage?.large || undefined,
-      trailerUrl,
-      description: cleanPlainText(best.description) || undefined,
-    };
+      const fields: EnrichedFields = {
+        titleRomaji: rom || undefined,
+        year: candYear ?? undefined,
+        seasons: 1,
+        episodes: node.episodes ?? undefined,
+        subType: node.format === 'MOVIE' ? 'animated' : 'live',
+        genres: (node.genres ?? []).map(normalizeGenreName).filter(Boolean).slice(0, 6),
+        authorityRating: scoreOutOf10,
+        authoritySource: scoreOutOf10 ? 'AniList' : undefined,
+        studio: studioName || undefined,
+        director: studioName || undefined,
+        poster: node.coverImage?.extraLarge || node.coverImage?.large || undefined,
+        trailerUrl,
+        description: cleanPlainText(node.description) || undefined,
+      };
 
-    return { ok: true, source: 'AniList', data };
+      const subtitleParts = [
+        node.format || undefined,
+        studioName || undefined,
+        node.episodes ? `${node.episodes} ep.` : undefined,
+      ].filter(Boolean);
+
+      const candidate: EnrichCandidate = {
+        id: `anilist-${node.id}`,
+        source: 'AniList',
+        title: eng || rom || title,
+        subtitle: subtitleParts.join(' • ') || rom || undefined,
+        year: candYear,
+        poster: fields.poster,
+        rating: scoreOutOf10 ? `${scoreOutOf10} AniList` : undefined,
+        isExactMatch: titleExact && isYearWithinTolerance(year, candYear),
+        fields,
+      };
+
+      return { totalScore, candidate };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore);
+    return {
+      ok: true,
+      source: 'AniList',
+      candidates: scored.slice(0, MAX_CANDIDATES).map((s) => s.candidate),
+    };
   } catch (err) {
     return {
       ok: false,
@@ -227,57 +383,84 @@ async function enrichAnimeFromAniList(title: string, year: number | null): Promi
   }
 }
 
-async function enrichAnimeFromJikan(title: string, year: number | null): Promise<EnrichResult> {
+async function searchJikan(title: string, year: number | null): Promise<EnrichSearchResult> {
   try {
     const res = await fetchWithTimeout(
-      `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(title)}&limit=5`,
+      `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(title)}&limit=10`,
     );
     if (!res.ok) {
       return { ok: false, code: 'network_error', provider: 'jikan', detail: `HTTP ${res.status}` };
     }
 
     const json = (await res.json()) as { data?: JikanAnimeItem[] };
-    const candidates = json.data ?? [];
-    if (candidates.length === 0) {
+    const list = json.data ?? [];
+    if (list.length === 0) {
       return { ok: false, code: 'not_found', provider: 'jikan' };
     }
 
-    const getYear = (item: JikanAnimeItem) =>
-      item.year ?? item.aired?.prop?.from?.year ?? null;
+    const scored = list.map((item) => {
+      const rom = item.title?.trim() || '';
+      const eng = item.title_english?.trim() || '';
+      const engMatch = computeTitleScore(title, eng);
+      const romMatch = computeTitleScore(title, rom);
+      const bestTitleScore = Math.max(engMatch.score, romMatch.score);
+      const titleExact = engMatch.exact || romMatch.exact;
+      const candYear = item.year ?? item.aired?.prop?.from?.year ?? null;
+      const popScore = Math.min(15, Math.log10((item.members ?? 1) + 1) * 2.5);
+      const totalScore = bestTitleScore + yearProximityScore(year, candYear) + popScore;
 
-    const best =
-      (year
-        ? candidates.find((c) => {
-            const y = getYear(c);
-            return y !== null && Math.abs(y - year) <= 1;
-          })
-        : undefined) || candidates[0];
+      const studioName = item.studios?.[0]?.name?.trim() || '';
+      const trailerUrl = item.trailer?.youtube_id
+        ? `https://www.youtube.com/watch?v=${item.trailer.youtube_id}`
+        : item.trailer?.url || undefined;
+      const scoreOutOf10 = item.score ? Number(item.score.toFixed(1)) : undefined;
 
-    const studioName = best.studios?.[0]?.name?.trim() || '';
-    const trailerUrl = best.trailer?.youtube_id
-      ? `https://www.youtube.com/watch?v=${best.trailer.youtube_id}`
-      : best.trailer?.url || undefined;
+      const fields: EnrichedFields = {
+        titleRomaji: rom || undefined,
+        year: candYear ?? undefined,
+        seasons: 1,
+        episodes: item.episodes ?? undefined,
+        subType: item.type === 'Movie' ? 'animated' : 'live',
+        genres: (item.genres ?? [])
+          .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
+          .filter(Boolean)
+          .slice(0, 6),
+        authorityRating: scoreOutOf10,
+        authoritySource: scoreOutOf10 ? 'MyAnimeList' : undefined,
+        studio: studioName || undefined,
+        director: studioName || undefined,
+        poster: item.images?.jpg?.large_image_url || item.images?.jpg?.image_url || undefined,
+        trailerUrl,
+        description: cleanPlainText(item.synopsis) || undefined,
+      };
 
-    const data: EnrichedFields = {
-      titleRomaji: best.title?.trim() || undefined,
-      year: getYear(best) ?? undefined,
-      seasons: 1,
-      episodes: best.episodes ?? undefined,
-      subType: best.type === 'Movie' ? 'animated' : 'live',
-      genres: (best.genres ?? [])
-        .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
-        .filter(Boolean)
-        .slice(0, 6),
-      authorityRating: best.score ? Number(best.score.toFixed(1)) : undefined,
-      authoritySource: best.score ? 'MyAnimeList' : undefined,
-      studio: studioName || undefined,
-      director: studioName || undefined,
-      poster: best.images?.jpg?.large_image_url || best.images?.jpg?.image_url || undefined,
-      trailerUrl,
-      description: cleanPlainText(best.synopsis) || undefined,
+      const subtitleParts = [
+        item.type || undefined,
+        studioName || undefined,
+        item.episodes ? `${item.episodes} ep.` : undefined,
+      ].filter(Boolean);
+
+      const candidate: EnrichCandidate = {
+        id: `jikan-${item.mal_id}`,
+        source: 'Jikan (MyAnimeList)',
+        title: eng || rom || title,
+        subtitle: subtitleParts.join(' • ') || rom || undefined,
+        year: candYear,
+        poster: fields.poster,
+        rating: scoreOutOf10 ? `${scoreOutOf10} MAL` : undefined,
+        isExactMatch: titleExact && isYearWithinTolerance(year, candYear),
+        fields,
+      };
+
+      return { totalScore, candidate };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore);
+    return {
+      ok: true,
+      source: 'Jikan (MyAnimeList)',
+      candidates: scored.slice(0, MAX_CANDIDATES).map((s) => s.candidate),
     };
-
-    return { ok: true, source: 'Jikan (MyAnimeList)', data };
   } catch (err) {
     return {
       ok: false,
@@ -288,11 +471,11 @@ async function enrichAnimeFromJikan(title: string, year: number | null): Promise
   }
 }
 
-async function enrichAnime(title: string, year: number | null): Promise<EnrichResult> {
-  const aniListRes = await enrichAnimeFromAniList(title, year);
+async function searchAnime(title: string, year: number | null): Promise<EnrichSearchResult> {
+  const aniListRes = await searchAniList(title, year);
   if (aniListRes.ok) return aniListRes;
 
-  const jikanRes = await enrichAnimeFromJikan(title, year);
+  const jikanRes = await searchJikan(title, year);
   if (jikanRes.ok) return jikanRes;
 
   return aniListRes.code === 'not_found' && jikanRes.code === 'not_found'
@@ -301,7 +484,7 @@ async function enrichAnime(title: string, year: number | null): Promise<EnrichRe
 }
 
 // ============================================================================
-// 2. BOOKS: Open Library API (keyless)
+// 2. BOOKS: Open Library API (keyless, author-aware + ranked)
 // ============================================================================
 interface OpenLibraryDoc {
   key?: string;
@@ -311,14 +494,32 @@ interface OpenLibraryDoc {
   cover_i?: number;
   subject?: string[];
   ratings_average?: number;
+  edition_count?: number;
 }
 
-async function enrichBook(title: string, year: number | null): Promise<EnrichResult> {
+function normalizeAuthorQuery(author?: string): string {
+  if (!author) return '';
+  return author.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchOpenLibraryDocs(title: string, authorQuery: string): Promise<Response> {
+  const fields = 'key,title,author_name,first_publish_year,cover_i,subject,ratings_average,edition_count';
+  const authorParam = authorQuery ? `&author=${encodeURIComponent(authorQuery)}` : '';
+  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(
+    title,
+  )}${authorParam}&limit=10&fields=${fields}`;
+  return fetchWithTimeout(url);
+}
+
+async function searchBooks(
+  title: string,
+  year: number | null,
+  author?: string,
+): Promise<EnrichSearchResult> {
+  const cleanAuthor = normalizeAuthorQuery(author);
+
   try {
-    const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(
-      title,
-    )}&limit=5&fields=key,title,author_name,first_publish_year,cover_i,subject,ratings_average`;
-    const res = await fetchWithTimeout(url);
+    let res = await fetchOpenLibraryDocs(title, cleanAuthor);
     if (!res.ok) {
       return {
         ok: false,
@@ -328,57 +529,96 @@ async function enrichBook(title: string, year: number | null): Promise<EnrichRes
       };
     }
 
-    const json = (await res.json()) as { docs?: OpenLibraryDoc[] };
-    const docs = json.docs ?? [];
+    let json = (await res.json()) as { docs?: OpenLibraryDoc[] };
+    let docs = json.docs ?? [];
+
+    // Fallback to title-only search if strict title+author returned 0 docs
+    if (docs.length === 0 && cleanAuthor) {
+      res = await fetchOpenLibraryDocs(title, '');
+      if (res.ok) {
+        json = (await res.json()) as { docs?: OpenLibraryDoc[] };
+        docs = json.docs ?? [];
+      }
+    }
+
     if (docs.length === 0) {
       return { ok: false, code: 'not_found', provider: 'openlibrary' };
     }
 
-    const best =
-      (year
-        ? docs.find(
-            (d) => d.first_publish_year && Math.abs(d.first_publish_year - year) <= 2,
-          )
-        : undefined) ||
-      docs.find((d) => Boolean(d.cover_i)) ||
-      docs[0];
+    const scored = docs.map((doc, idx) => {
+      const docTitle = (doc.title || '').trim();
+      const docAuthors = (doc.author_name ?? []).map((a) => a.trim()).filter(Boolean);
+      const docAuthorsJoined = docAuthors.join(', ');
+      const candYear = doc.first_publish_year ?? null;
 
-    let description = '';
-    if (best.key) {
-      try {
-        const workRes = await fetchWithTimeout(`https://openlibrary.org${best.key}.json`);
-        if (workRes.ok) {
-          const work = (await workRes.json()) as {
-            description?: string | { value?: string };
-          };
-          if (typeof work.description === 'string') {
-            description = cleanPlainText(work.description);
-          } else if (work.description && typeof work.description.value === 'string') {
-            description = cleanPlainText(work.description.value);
-          }
-        }
-      } catch {
-        // Description fetch is optional; continue with search result
+      const titleMatch = computeTitleScore(title, docTitle);
+      let authorScore = 0;
+      let authorOverlap = 0;
+      if (cleanAuthor) {
+        authorOverlap = tokenOverlapScore(cleanAuthor, docAuthorsJoined);
+        authorScore = authorOverlap > 0 ? authorOverlap * 70 : -40;
       }
-    }
 
-    const genres = (best.subject ?? [])
-      .filter((s) => s.length > 2 && s.length <= 24 && !s.includes(':'))
-      .slice(0, 4);
+      const coverBonus = doc.cover_i ? 10 : 0;
+      const popularityBonus = Math.min(20, Math.log2((doc.edition_count ?? 1) + 1) * 3);
+      const totalScore =
+        titleMatch.score +
+        authorScore +
+        yearProximityScore(year, candYear) +
+        coverBonus +
+        popularityBonus;
 
-    const data: EnrichedFields = {
-      year: best.first_publish_year ?? undefined,
-      author: best.author_name?.[0]?.trim() || undefined,
-      poster: best.cover_i ? `https://covers.openlibrary.org/b/id/${best.cover_i}-L.jpg` : undefined,
-      genres: genres.length > 0 ? genres : undefined,
-      authorityRating: best.ratings_average
-        ? Number((best.ratings_average * 2).toFixed(1))
-        : undefined,
-      authoritySource: best.ratings_average ? 'Open Library' : undefined,
-      description: description || undefined,
+      const genres = (doc.subject ?? [])
+        .filter((s) => s.length > 2 && s.length <= 24 && !s.includes(':'))
+        .slice(0, 4);
+      const poster = doc.cover_i
+        ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
+        : undefined;
+      const ratingNum = doc.ratings_average
+        ? Number((doc.ratings_average * 2).toFixed(1))
+        : undefined;
+
+      const baseFields: EnrichedFields = {
+        year: candYear ?? undefined,
+        author: docAuthors[0] || undefined,
+        poster,
+        genres: genres.length > 0 ? genres : undefined,
+        authorityRating: ratingNum,
+        authoritySource: ratingNum ? 'Open Library' : undefined,
+      };
+
+      const isExact =
+        titleMatch.exact &&
+        (!cleanAuthor || authorOverlap >= 0.5) &&
+        isYearWithinTolerance(year, candYear);
+
+      const candidate: EnrichCandidate = {
+        id: doc.key || `ol-${idx}`,
+        source: 'Open Library',
+        title: docTitle || title,
+        subtitle: docAuthorsJoined || undefined,
+        year: candYear,
+        poster: doc.cover_i
+          ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
+          : undefined,
+        rating: ratingNum ? `${ratingNum} OL` : undefined,
+        isExactMatch: isExact,
+        resolvePayload: {
+          provider: 'openlibrary',
+          workKey: doc.key,
+          baseFields,
+        },
+      };
+
+      return { totalScore, candidate };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore);
+    return {
+      ok: true,
+      source: 'Open Library',
+      candidates: scored.slice(0, MAX_CANDIDATES).map((s) => s.candidate),
     };
-
-    return { ok: true, source: 'Open Library', data };
   } catch (err) {
     return {
       ok: false,
@@ -389,16 +629,57 @@ async function enrichBook(title: string, year: number | null): Promise<EnrichRes
   }
 }
 
+async function resolveOpenLibraryCandidate(
+  workKey: string | undefined,
+  baseFields: EnrichedFields,
+): Promise<EnrichResolveResult> {
+  if (!workKey) {
+    return { ok: true, source: 'Open Library', data: baseFields };
+  }
+
+  try {
+    const workRes = await fetchWithTimeout(`https://openlibrary.org${workKey}.json`);
+    if (workRes.ok) {
+      const work = (await workRes.json()) as {
+        description?: string | { value?: string };
+      };
+      let description = '';
+      if (typeof work.description === 'string') {
+        description = cleanPlainText(work.description);
+      } else if (work.description && typeof work.description.value === 'string') {
+        description = cleanPlainText(work.description.value);
+      }
+      return {
+        ok: true,
+        source: 'Open Library',
+        data: {
+          ...baseFields,
+          description: description || undefined,
+        },
+      };
+    }
+  } catch {
+    // Work description is optional; keep base fields
+  }
+
+  return { ok: true, source: 'Open Library', data: baseFields };
+}
+
 // ============================================================================
-// 3. MOVIES & SERIES: TMDB API (user-supplied key from localStorage)
+// 3. MOVIES & SERIES: TMDB API (user-supplied key, year-aware + ranked)
 // ============================================================================
 interface TmdbSearchEntry {
   id: number;
   title?: string;
   name?: string;
+  original_title?: string;
+  original_name?: string;
+  overview?: string;
   release_date?: string;
   first_air_date?: string;
   poster_path?: string | null;
+  vote_average?: number | null;
+  popularity?: number | null;
 }
 
 interface TmdbDetailResponse {
@@ -443,12 +724,12 @@ function buildTmdbRequest(pathAndQuery: string, key: string): { url: string; ini
   };
 }
 
-async function enrichTmdb(
+async function searchTmdb(
   category: 'movie' | 'series',
   title: string,
   year: number | null,
   lang: Language,
-): Promise<EnrichResult> {
+): Promise<EnrichSearchResult> {
   const key = getStoredTmdbKey();
   if (!key) {
     return { ok: false, code: 'missing_key', provider: 'tmdb' };
@@ -463,11 +744,15 @@ async function enrichTmdb(
       : '';
 
   try {
-    const searchReq = buildTmdbRequest(
-      `/search/${endpoint}?query=${encodeURIComponent(title)}&language=en-US${yearParam}`,
-      key,
-    );
-    const searchRes = await fetchWithTimeout(searchReq.url, searchReq.init);
+    const runSearch = async (withYear: string) => {
+      const req = buildTmdbRequest(
+        `/search/${endpoint}?query=${encodeURIComponent(title)}&language=en-US${withYear}`,
+        key,
+      );
+      return fetchWithTimeout(req.url, req.init);
+    };
+
+    let searchRes = await runSearch(yearParam);
     if (searchRes.status === 401 || searchRes.status === 403) {
       return { ok: false, code: 'invalid_key', provider: 'tmdb' };
     }
@@ -480,38 +765,110 @@ async function enrichTmdb(
       };
     }
 
-    const searchData = (await searchRes.json()) as { results?: TmdbSearchEntry[] };
-    const results = searchData.results ?? [];
+    let searchData = (await searchRes.json()) as { results?: TmdbSearchEntry[] };
+    let results = searchData.results ?? [];
+
+    // Retry without strict year filter if nothing returned (e.g. festival vs wide release year diff)
+    if (results.length === 0 && yearParam) {
+      searchRes = await runSearch('');
+      if (searchRes.ok) {
+        searchData = (await searchRes.json()) as { results?: TmdbSearchEntry[] };
+        results = searchData.results ?? [];
+      }
+    }
+
     if (results.length === 0) {
       return { ok: false, code: 'not_found', provider: 'tmdb' };
     }
 
-    const best = results[0];
+    const scored = results.map((entry) => {
+      const entryTitle = (entry.title || entry.name || '').trim();
+      const origTitle = (entry.original_title || entry.original_name || '').trim();
+      const dateStr = entry.release_date || entry.first_air_date || '';
+      const candYear = dateStr ? parseInt(dateStr.slice(0, 4), 10) : null;
+      const validYear = candYear && Number.isFinite(candYear) ? candYear : null;
+
+      const tMatch = computeTitleScore(title, entryTitle);
+      const oMatch = computeTitleScore(title, origTitle);
+      const bestTitleScore = Math.max(tMatch.score, oMatch.score);
+      const titleExact = tMatch.exact || oMatch.exact;
+
+      const popScore = Math.min(15, Math.log10((entry.popularity ?? 1) + 1) * 5);
+      const posterBonus = entry.poster_path ? 5 : 0;
+      const totalScore =
+        bestTitleScore + yearProximityScore(year, validYear) + popScore + posterBonus;
+
+      const ratingNum =
+        entry.vote_average && entry.vote_average > 0
+          ? Number(entry.vote_average.toFixed(1))
+          : undefined;
+
+      const candidate: EnrichCandidate = {
+        id: `tmdb-${endpoint}-${entry.id}`,
+        source: 'TMDB',
+        title: entryTitle || origTitle || title,
+        subtitle: entry.overview ? entry.overview.slice(0, 95) : origTitle || undefined,
+        year: validYear,
+        poster: entry.poster_path
+          ? `https://image.tmdb.org/t/p/w185${entry.poster_path}`
+          : undefined,
+        rating: ratingNum ? `${ratingNum} TMDB` : undefined,
+        isExactMatch: titleExact && isYearWithinTolerance(year, validYear),
+        resolvePayload: {
+          provider: 'tmdb',
+          category,
+          tmdbId: entry.id,
+          lang,
+        },
+      };
+
+      return { totalScore, candidate };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore);
+    return {
+      ok: true,
+      source: 'TMDB',
+      candidates: scored.slice(0, MAX_CANDIDATES).map((s) => s.candidate),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      code: 'network_error',
+      provider: 'tmdb',
+      detail: err instanceof Error ? err.message : undefined,
+    };
+  }
+}
+
+async function resolveTmdbCandidate(
+  category: 'movie' | 'series',
+  tmdbId: number,
+  lang: Language,
+): Promise<EnrichResolveResult> {
+  const key = getStoredTmdbKey();
+  if (!key) {
+    return { ok: false, detail: 'Missing TMDB key' };
+  }
+
+  const endpoint = category === 'movie' ? 'movie' : 'tv';
+  try {
     const detailReq = buildTmdbRequest(
-      `/${endpoint}/${best.id}?language=en-US&append_to_response=credits,videos`,
+      `/${endpoint}/${tmdbId}?language=en-US&append_to_response=credits,videos`,
       key,
     );
-
     const detailPromise = fetchWithTimeout(detailReq.url, detailReq.init);
     const ruPromise =
       lang === 'ru'
         ? fetchWithTimeout(
-            buildTmdbRequest(`/${endpoint}/${best.id}?language=ru-RU`, key).url,
-            buildTmdbRequest(`/${endpoint}/${best.id}?language=ru-RU`, key).init,
+            buildTmdbRequest(`/${endpoint}/${tmdbId}?language=ru-RU`, key).url,
+            buildTmdbRequest(`/${endpoint}/${tmdbId}?language=ru-RU`, key).init,
           ).catch(() => null)
         : Promise.resolve(null);
 
     const [detailRes, ruRes] = await Promise.all([detailPromise, ruPromise]);
-    if (detailRes.status === 401 || detailRes.status === 403) {
-      return { ok: false, code: 'invalid_key', provider: 'tmdb' };
-    }
     if (!detailRes.ok) {
-      return {
-        ok: false,
-        code: 'network_error',
-        provider: 'tmdb',
-        detail: `HTTP ${detailRes.status}`,
-      };
+      return { ok: false, detail: `HTTP ${detailRes.status}` };
     }
 
     const detail = (await detailRes.json()) as TmdbDetailResponse;
@@ -526,9 +883,7 @@ async function enrichTmdb(
     const genres = (detail.genres ?? [])
       .map((g) => normalizeGenreName(g.name))
       .filter(Boolean);
-    const isAnimated = (detail.genres ?? []).some(
-      (g) => g.name.toLowerCase() === 'animation',
-    );
+    const isAnimated = (detail.genres ?? []).some((g) => g.name.toLowerCase() === 'animation');
 
     const directors =
       category === 'movie'
@@ -556,51 +911,53 @@ async function enrichTmdb(
     const overviewText =
       (lang === 'ru' && ruDetail?.overview ? ruDetail.overview : detail.overview) || '';
 
-    const data: EnrichedFields = {
-      titleRu: titleRu || undefined,
-      year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
-      duration: category === 'movie' && detail.runtime ? detail.runtime : undefined,
-      seasons: category === 'series' && detail.number_of_seasons ? detail.number_of_seasons : undefined,
-      episodes:
-        category === 'series' && detail.number_of_episodes ? detail.number_of_episodes : undefined,
-      subType: isAnimated ? 'animated' : 'live',
-      genres: genres.length > 0 ? genres : undefined,
-      director: directors.join(', ') || undefined,
-      actors: actors.length > 0 ? actors : undefined,
-      authorityRating:
-        detail.vote_average && detail.vote_average > 0
-          ? Number(detail.vote_average.toFixed(1))
-          : undefined,
-      authoritySource: detail.vote_average && detail.vote_average > 0 ? 'TMDB' : undefined,
-      poster: detail.poster_path
-        ? `https://image.tmdb.org/t/p/w500${detail.poster_path}`
-        : undefined,
-      trailerUrl: ytTrailer?.key
-        ? `https://www.youtube.com/watch?v=${ytTrailer.key}`
-        : undefined,
-      description: cleanPlainText(overviewText) || undefined,
-    };
-
-    return { ok: true, source: 'TMDB', data };
-  } catch (err) {
     return {
-      ok: false,
-      code: 'network_error',
-      provider: 'tmdb',
-      detail: err instanceof Error ? err.message : undefined,
+      ok: true,
+      source: 'TMDB',
+      data: {
+        titleRu: titleRu || undefined,
+        year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
+        duration: category === 'movie' && detail.runtime ? detail.runtime : undefined,
+        seasons:
+          category === 'series' && detail.number_of_seasons ? detail.number_of_seasons : undefined,
+        episodes:
+          category === 'series' && detail.number_of_episodes
+            ? detail.number_of_episodes
+            : undefined,
+        subType: isAnimated ? 'animated' : 'live',
+        genres: genres.length > 0 ? genres : undefined,
+        director: directors.join(', ') || undefined,
+        actors: actors.length > 0 ? actors : undefined,
+        authorityRating:
+          detail.vote_average && detail.vote_average > 0
+            ? Number(detail.vote_average.toFixed(1))
+            : undefined,
+        authoritySource: detail.vote_average && detail.vote_average > 0 ? 'TMDB' : undefined,
+        poster: detail.poster_path
+          ? `https://image.tmdb.org/t/p/w500${detail.poster_path}`
+          : undefined,
+        trailerUrl: ytTrailer?.key
+          ? `https://www.youtube.com/watch?v=${ytTrailer.key}`
+          : undefined,
+        description: cleanPlainText(overviewText) || undefined,
+      },
     };
+  } catch (err) {
+    return { ok: false, detail: err instanceof Error ? err.message : undefined };
   }
 }
 
 // ============================================================================
-// 4. GAMES: Steam APP_ID Cover + RAWG API (optional user key)
+// 4. GAMES: Steam APP_ID Cover + RAWG API (optional key, year-aware + ranked)
 // ============================================================================
 interface RawgSearchItem {
+  id?: number;
   slug?: string;
   name?: string;
   released?: string;
   background_image?: string;
   metacritic?: number | null;
+  added?: number | null;
   genres?: Array<{ name?: string }>;
 }
 
@@ -610,39 +967,43 @@ interface RawgDetailResponse {
   publishers?: Array<{ name?: string }>;
 }
 
-async function enrichGame(
+async function searchGames(
   title: string,
   year: number | null,
   storeUrl: string,
-): Promise<EnrichResult> {
+): Promise<EnrichSearchResult> {
   const steamAppId = extractSteamAppId(storeUrl);
   const steamPoster = steamAppId ? getSteamCoverUrl(steamAppId) : undefined;
   const rawgKey = getStoredRawgKey();
 
-  if (!rawgKey) {
-    if (steamPoster) {
-      return {
-        ok: true,
+  const steamOnlyResult = (): EnrichSearchResult => ({
+    ok: true,
+    source: 'Steam',
+    noteCode: 'steam_only',
+    candidates: [
+      {
+        id: `steam-${steamAppId}`,
         source: 'Steam',
-        data: {
+        title: title || `Steam App #${steamAppId}`,
+        year,
+        poster: steamPoster,
+        isExactMatch: true,
+        noteCode: 'steam_only',
+        fields: {
           poster: steamPoster,
           platform: 'Steam',
         },
-        noteCode: 'steam_only',
-      };
-    }
+      },
+    ],
+  });
+
+  if (!rawgKey) {
+    if (steamPoster) return steamOnlyResult();
     return { ok: false, code: 'missing_key', provider: 'rawg' };
   }
 
   if (!title) {
-    if (steamPoster) {
-      return {
-        ok: true,
-        source: 'Steam',
-        data: { poster: steamPoster, platform: 'Steam' },
-        noteCode: 'steam_only',
-      };
-    }
+    if (steamPoster) return steamOnlyResult();
     return { ok: false, code: 'not_found', provider: 'rawg' };
   }
 
@@ -650,21 +1011,14 @@ async function enrichGame(
     const searchRes = await fetchWithTimeout(
       `https://api.rawg.io/api/games?search=${encodeURIComponent(
         title,
-      )}&page_size=5&key=${encodeURIComponent(rawgKey)}`,
+      )}&page_size=10&key=${encodeURIComponent(rawgKey)}`,
     );
 
     if (searchRes.status === 401 || searchRes.status === 403) {
       return { ok: false, code: 'invalid_key', provider: 'rawg' };
     }
     if (!searchRes.ok) {
-      if (steamPoster) {
-        return {
-          ok: true,
-          source: 'Steam',
-          data: { poster: steamPoster, platform: 'Steam' },
-          noteCode: 'steam_only',
-        };
-      }
+      if (steamPoster) return steamOnlyResult();
       return {
         ok: false,
         code: 'network_error',
@@ -676,73 +1030,60 @@ async function enrichGame(
     const searchData = (await searchRes.json()) as { results?: RawgSearchItem[] };
     const results = searchData.results ?? [];
     if (results.length === 0) {
-      if (steamPoster) {
-        return {
-          ok: true,
-          source: 'Steam',
-          data: { poster: steamPoster, platform: 'Steam' },
-          noteCode: 'steam_only',
-        };
-      }
+      if (steamPoster) return steamOnlyResult();
       return { ok: false, code: 'not_found', provider: 'rawg' };
     }
 
-    const best =
-      (year
-        ? results.find((g) => {
-            const y = g.released ? parseInt(g.released.slice(0, 4), 10) : null;
-            return y !== null && Math.abs(y - year) <= 1;
-          })
-        : undefined) || results[0];
+    const scored = results.map((game, idx) => {
+      const gameName = (game.name || '').trim();
+      const releasedYear = game.released ? parseInt(game.released.slice(0, 4), 10) : null;
+      const validYear = releasedYear && Number.isFinite(releasedYear) ? releasedYear : null;
 
-    let studioName = '';
-    let description = '';
-    if (best.slug) {
-      try {
-        const detailRes = await fetchWithTimeout(
-          `https://api.rawg.io/api/games/${encodeURIComponent(
-            best.slug,
-          )}?key=${encodeURIComponent(rawgKey)}`,
-        );
-        if (detailRes.ok) {
-          const detail = (await detailRes.json()) as RawgDetailResponse;
-          studioName =
-            detail.developers?.[0]?.name?.trim() ||
-            detail.publishers?.[0]?.name?.trim() ||
-            '';
-          description = cleanPlainText(detail.description_raw).slice(0, 700);
-        }
-      } catch {
-        // Optional detail fetch
-      }
-    }
+      const tMatch = computeTitleScore(title, gameName);
+      const popScore = Math.min(15, Math.log10((game.added ?? 1) + 1) * 3);
+      const totalScore = tMatch.score + yearProximityScore(year, validYear) + popScore;
 
-    const releasedYear = best.released ? parseInt(best.released.slice(0, 4), 10) : null;
-    const genres = (best.genres ?? [])
-      .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
-      .filter(Boolean);
+      const genres = (game.genres ?? [])
+        .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
+        .filter(Boolean);
 
-    const data: EnrichedFields = {
-      poster: steamPoster || best.background_image || undefined,
-      platform: steamPoster ? 'Steam' : undefined,
-      year: releasedYear && Number.isFinite(releasedYear) ? releasedYear : undefined,
-      studio: studioName || undefined,
-      genres: genres.length > 0 ? genres : undefined,
-      authorityRating: best.metacritic ? best.metacritic : undefined,
-      authoritySource: best.metacritic ? 'Metacritic' : undefined,
-      description: description || undefined,
-    };
-
-    return { ok: true, source: steamPoster ? 'Steam + RAWG' : 'RAWG', data };
-  } catch (err) {
-    if (steamPoster) {
-      return {
-        ok: true,
-        source: 'Steam',
-        data: { poster: steamPoster, platform: 'Steam' },
-        noteCode: 'steam_only',
+      const baseFields: EnrichedFields = {
+        poster: steamPoster || game.background_image || undefined,
+        platform: steamPoster ? 'Steam' : undefined,
+        year: validYear ?? undefined,
+        genres: genres.length > 0 ? genres : undefined,
+        authorityRating: game.metacritic || undefined,
+        authoritySource: game.metacritic ? 'Metacritic' : undefined,
       };
-    }
+
+      const candidate: EnrichCandidate = {
+        id: `rawg-${game.id ?? game.slug ?? idx}`,
+        source: steamPoster ? 'Steam + RAWG' : 'RAWG',
+        title: gameName || title,
+        subtitle: genres.slice(0, 3).join(', ') || undefined,
+        year: validYear,
+        poster: steamPoster || game.background_image || undefined,
+        rating: game.metacritic ? `${game.metacritic} MC` : undefined,
+        isExactMatch: tMatch.exact && isYearWithinTolerance(year, validYear),
+        resolvePayload: {
+          provider: 'rawg',
+          slug: game.slug,
+          baseFields,
+          steamPoster,
+        },
+      };
+
+      return { totalScore, candidate };
+    });
+
+    scored.sort((a, b) => b.totalScore - a.totalScore);
+    return {
+      ok: true,
+      source: steamPoster ? 'Steam + RAWG' : 'RAWG',
+      candidates: scored.slice(0, MAX_CANDIDATES).map((s) => s.candidate),
+    };
+  } catch (err) {
+    if (steamPoster) return steamOnlyResult();
     return {
       ok: false,
       code: 'network_error',
@@ -752,26 +1093,85 @@ async function enrichGame(
   }
 }
 
+async function resolveRawgCandidate(
+  slug: string | undefined,
+  baseFields: EnrichedFields,
+  steamPoster?: string,
+): Promise<EnrichResolveResult> {
+  const rawgKey = getStoredRawgKey();
+  const source = steamPoster ? 'Steam + RAWG' : 'RAWG';
+  if (!slug || !rawgKey) {
+    return { ok: true, source, data: baseFields };
+  }
+
+  try {
+    const detailRes = await fetchWithTimeout(
+      `https://api.rawg.io/api/games/${encodeURIComponent(slug)}?key=${encodeURIComponent(rawgKey)}`,
+    );
+    if (detailRes.ok) {
+      const detail = (await detailRes.json()) as RawgDetailResponse;
+      const studioName =
+        detail.developers?.[0]?.name?.trim() || detail.publishers?.[0]?.name?.trim() || '';
+      const description = cleanPlainText(detail.description_raw).slice(0, 700);
+      return {
+        ok: true,
+        source,
+        data: {
+          ...baseFields,
+          studio: studioName || undefined,
+          description: description || undefined,
+        },
+      };
+    }
+  } catch {
+    // Optional detail enrichment
+  }
+
+  return { ok: true, source, data: baseFields };
+}
+
 // ============================================================================
-// PUBLIC ENTRY POINT
+// PUBLIC API: SEARCH RANKED CANDIDATES & RESOLVE SELECTION
 // ============================================================================
-export async function enrichMediaMetadata(params: {
-  category: MediaCategory;
-  title: string;
-  year: number | null;
-  storeUrl: string;
-  lang: Language;
-}): Promise<EnrichResult> {
+export async function searchEnrichCandidates(
+  params: EnrichSearchParams,
+): Promise<EnrichSearchResult> {
   const cleanTitle = cleanSearchTitle(params.title);
 
   if (params.category === 'anime') {
-    return enrichAnime(cleanTitle, params.year);
+    return searchAnime(cleanTitle, params.year);
   }
   if (params.category === 'book') {
-    return enrichBook(cleanTitle, params.year);
+    return searchBooks(cleanTitle, params.year, params.author);
   }
   if (params.category === 'game') {
-    return enrichGame(cleanTitle, params.year, params.storeUrl);
+    return searchGames(cleanTitle, params.year, params.storeUrl);
   }
-  return enrichTmdb(params.category, cleanTitle, params.year, params.lang);
+  return searchTmdb(params.category, cleanTitle, params.year, params.lang);
+}
+
+export async function resolveEnrichCandidate(
+  candidate: EnrichCandidate,
+): Promise<EnrichResolveResult> {
+  if (candidate.fields && !candidate.resolvePayload) {
+    return {
+      ok: true,
+      source: candidate.source,
+      data: candidate.fields,
+      noteCode: candidate.noteCode,
+    };
+  }
+
+  const payload = candidate.resolvePayload;
+  if (!payload) {
+    return { ok: false, detail: 'No candidate payload' };
+  }
+
+  if (payload.provider === 'openlibrary') {
+    return resolveOpenLibraryCandidate(payload.workKey, payload.baseFields);
+  }
+  if (payload.provider === 'tmdb') {
+    return resolveTmdbCandidate(payload.category, payload.tmdbId, payload.lang);
+  }
+  return resolveRawgCandidate(payload.slug, payload.baseFields, payload.steamPoster);
 }

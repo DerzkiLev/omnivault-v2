@@ -39,7 +39,12 @@ import type {
   MediaSubType,
 } from '@/types/media';
 import { detectGamePlatform, extractSteamAppId, getSteamCoverUrl } from '@/utils/mediaHelpers';
-import { enrichMediaMetadata } from '@/utils/enricher';
+import {
+  resolveEnrichCandidate,
+  searchEnrichCandidates,
+  type EnrichCandidate,
+  type EnrichedFields,
+} from '@/utils/enricher';
 
 interface MediaFormModalProps {
   lang: Language;
@@ -113,6 +118,8 @@ export function MediaFormModal({
   );
 
   const [enriching, setEnriching] = useState(false);
+  const [candidates, setCandidates] = useState<EnrichCandidate[]>([]);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [enrichNotice, setEnrichNotice] = useState<{
     tone: 'emerald' | 'amber' | 'rose';
     text: string;
@@ -143,6 +150,8 @@ export function MediaFormModal({
 
   const handleCategoryChange = (nextCat: MediaCategory) => {
     setCategory(nextCat);
+    setCandidates([]);
+    setEnrichNotice(null);
     const sources = AUTHORITY_SOURCES_BY_CAT[nextCat];
     if (!sources.includes(authoritySource)) {
       const nextSource = sources[0];
@@ -203,6 +212,127 @@ export function MediaFormModal({
     setTags((prev) => prev.filter((tItem) => tItem !== tg));
   };
 
+  const applyEnrichedFields = (
+    source: string,
+    d: EnrichedFields,
+    noteCode?: 'steam_only',
+  ) => {
+    let filledCount = 0;
+
+    if (!titleRu.trim() && d.titleRu) {
+      setTitleRu(d.titleRu);
+      filledCount += 1;
+    }
+    if (category === 'anime' && !titleRomaji.trim() && d.titleRomaji) {
+      setTitleRomaji(d.titleRomaji);
+      filledCount += 1;
+    }
+    if (!year.trim() && d.year) {
+      setYear(String(d.year));
+      filledCount += 1;
+    }
+    if (category === 'movie' && !duration.trim() && d.duration) {
+      setDuration(String(d.duration));
+      filledCount += 1;
+    }
+    if ((category === 'series' || category === 'anime') && !seasons.trim() && d.seasons) {
+      setSeasons(String(d.seasons));
+      filledCount += 1;
+    }
+    if ((category === 'series' || category === 'anime') && !episodes.trim() && d.episodes) {
+      setEpisodes(String(d.episodes));
+      filledCount += 1;
+    }
+    if (!editItem && subType === 'live' && d.subType === 'animated') {
+      setSubType('animated');
+      filledCount += 1;
+    }
+    if (
+      (category === 'movie' || category === 'series' || category === 'anime') &&
+      !director.trim() &&
+      d.director
+    ) {
+      setDirector(d.director);
+      filledCount += 1;
+    }
+    if (
+      (category === 'movie' || category === 'series' || category === 'anime') &&
+      !actorsText.trim() &&
+      d.actors &&
+      d.actors.length > 0
+    ) {
+      setActorsText(d.actors.join(', '));
+      filledCount += 1;
+    }
+    if ((category === 'game' || category === 'anime') && !studio.trim() && d.studio) {
+      setStudio(d.studio);
+      filledCount += 1;
+    }
+    if (category === 'game' && d.platform && platform !== d.platform) {
+      setPlatform(d.platform);
+    }
+    if ((category === 'book' || category === 'anime') && !author.trim() && d.author) {
+      setAuthor(d.author);
+      filledCount += 1;
+    }
+    if (!poster.trim() && d.poster) {
+      setPoster(d.poster);
+      filledCount += 1;
+    }
+    if (!trailerUrl.trim() && d.trailerUrl) {
+      setTrailerUrl(d.trailerUrl);
+      filledCount += 1;
+    }
+    if (!description.trim() && d.description) {
+      setDescription(d.description);
+      filledCount += 1;
+    }
+    if (selectedGenres.length === 0 && d.genres && d.genres.length > 0) {
+      setSelectedGenres(d.genres);
+      filledCount += 1;
+    }
+    if (authorityRating === 0 && d.authorityRating && d.authorityRating > 0) {
+      setAuthorityRating(d.authorityRating);
+      if (d.authoritySource) setAuthoritySource(d.authoritySource);
+      filledCount += 1;
+    }
+
+    if (noteCode === 'steam_only') {
+      setEnrichNotice({ tone: 'amber', text: t(lang, 'enrichSteamCoverOnly') });
+    } else if (filledCount === 0) {
+      setEnrichNotice({
+        tone: 'amber',
+        text: `${source}: ${t(lang, 'enrichNothingToFill')}`,
+      });
+    } else {
+      setEnrichNotice({
+        tone: 'emerald',
+        text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})`,
+      });
+    }
+  };
+
+  const handleSelectCandidate = async (candidate: EnrichCandidate) => {
+    setResolvingId(candidate.id);
+    setEnrichNotice(null);
+    try {
+      const resolved = await resolveEnrichCandidate(candidate);
+      if (!resolved.ok) {
+        setEnrichNotice({
+          tone: 'rose',
+          text: resolved.detail
+            ? `${t(lang, 'enrichNetworkError')} (${resolved.detail})`
+            : t(lang, 'enrichNetworkError'),
+        });
+        return;
+      }
+      applyEnrichedFields(resolved.source, resolved.data, resolved.noteCode);
+      setCandidates([]);
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
   const handleEnrich = async () => {
     const cleanTitle = title.trim();
     const cleanStoreUrl = storeUrl.trim();
@@ -213,13 +343,22 @@ export function MediaFormModal({
 
     setEnriching(true);
     setEnrichNotice(null);
+    setCandidates([]);
 
     try {
       const parsedYear = parseInt(year, 10);
-      const res = await enrichMediaMetadata({
+      const validYear = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : null;
+      const cleanAuthor = author.trim() || authorRu.trim();
+      const cleanDirector = director.trim() || directorRu.trim();
+      const cleanStudio = studio.trim();
+
+      const res = await searchEnrichCandidates({
         category,
         title: cleanTitle,
-        year: Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : null,
+        year: validYear,
+        author: cleanAuthor || undefined,
+        director: cleanDirector || undefined,
+        studio: cleanStudio || undefined,
         storeUrl: cleanStoreUrl,
         lang,
       });
@@ -248,99 +387,16 @@ export function MediaFormModal({
         return;
       }
 
-      const d = res.data;
-      let filledCount = 0;
+      const exactMatches = res.candidates.filter((c) => c.isExactMatch);
+      const hasDisambiguator =
+        Boolean(validYear) || (category === 'book' && Boolean(cleanAuthor));
 
-      if (!titleRu.trim() && d.titleRu) {
-        setTitleRu(d.titleRu);
-        filledCount += 1;
-      }
-      if (category === 'anime' && !titleRomaji.trim() && d.titleRomaji) {
-        setTitleRomaji(d.titleRomaji);
-        filledCount += 1;
-      }
-      if (!year.trim() && d.year) {
-        setYear(String(d.year));
-        filledCount += 1;
-      }
-      if (category === 'movie' && !duration.trim() && d.duration) {
-        setDuration(String(d.duration));
-        filledCount += 1;
-      }
-      if ((category === 'series' || category === 'anime') && !seasons.trim() && d.seasons) {
-        setSeasons(String(d.seasons));
-        filledCount += 1;
-      }
-      if ((category === 'series' || category === 'anime') && !episodes.trim() && d.episodes) {
-        setEpisodes(String(d.episodes));
-        filledCount += 1;
-      }
-      if (!editItem && subType === 'live' && d.subType === 'animated') {
-        setSubType('animated');
-        filledCount += 1;
-      }
-      if (
-        (category === 'movie' || category === 'series' || category === 'anime') &&
-        !director.trim() &&
-        d.director
-      ) {
-        setDirector(d.director);
-        filledCount += 1;
-      }
-      if (
-        (category === 'movie' || category === 'series' || category === 'anime') &&
-        !actorsText.trim() &&
-        d.actors &&
-        d.actors.length > 0
-      ) {
-        setActorsText(d.actors.join(', '));
-        filledCount += 1;
-      }
-      if ((category === 'game' || category === 'anime') && !studio.trim() && d.studio) {
-        setStudio(d.studio);
-        filledCount += 1;
-      }
-      if (category === 'game' && d.platform && platform !== d.platform) {
-        setPlatform(d.platform);
-      }
-      if ((category === 'book' || category === 'anime') && !author.trim() && d.author) {
-        setAuthor(d.author);
-        filledCount += 1;
-      }
-      if (!poster.trim() && d.poster) {
-        setPoster(d.poster);
-        filledCount += 1;
-      }
-      if (!trailerUrl.trim() && d.trailerUrl) {
-        setTrailerUrl(d.trailerUrl);
-        filledCount += 1;
-      }
-      if (!description.trim() && d.description) {
-        setDescription(d.description);
-        filledCount += 1;
-      }
-      if (selectedGenres.length === 0 && d.genres && d.genres.length > 0) {
-        setSelectedGenres(d.genres);
-        filledCount += 1;
-      }
-      if (authorityRating === 0 && d.authorityRating && d.authorityRating > 0) {
-        setAuthorityRating(d.authorityRating);
-        if (d.authoritySource) setAuthoritySource(d.authoritySource);
-        filledCount += 1;
-      }
-
-      if (res.noteCode === 'steam_only') {
-        setEnrichNotice({ tone: 'amber', text: t(lang, 'enrichSteamCoverOnly') });
-      } else if (filledCount === 0) {
-        setEnrichNotice({
-          tone: 'amber',
-          text: `${res.source}: ${t(lang, 'enrichNothingToFill')}`,
-        });
+      if (res.candidates.length === 1) {
+        await handleSelectCandidate(res.candidates[0]);
+      } else if (hasDisambiguator && exactMatches.length === 1) {
+        await handleSelectCandidate(exactMatches[0]);
       } else {
-        setEnrichNotice({
-          tone: 'emerald',
-          text: `${res.source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})`,
-        });
+        setCandidates(res.candidates);
       }
     } finally {
       setEnriching(false);
@@ -472,6 +528,79 @@ export function MediaFormModal({
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+
+        {candidates.length > 0 && (
+          <div className="bg-vault-950/95 border-b border-indigo-500/30 px-5 py-3 space-y-2.5 max-h-72 overflow-y-auto shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-indigo-300">
+                  {t(lang, 'enrichPickerTitle')} ({candidates.length})
+                </p>
+                <p className="text-[11px] text-slate-400">{t(lang, 'enrichPickerHint')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCandidates([])}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+                aria-label="Close picker"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {candidates.map((cand) => {
+                const isResolving = resolvingId === cand.id;
+                return (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    disabled={resolvingId !== null}
+                    onClick={() => void handleSelectCandidate(cand)}
+                    className="w-full text-left p-2 rounded-xl bg-vault-900/90 hover:bg-indigo-600/20 border border-white/10 hover:border-indigo-500/40 flex items-center gap-3 transition-all disabled:opacity-60"
+                  >
+                    <div className="w-10 h-14 rounded-lg overflow-hidden bg-vault-950 border border-white/10 shrink-0">
+                      <PosterImage
+                        src={cand.poster || ''}
+                        alt={cand.title}
+                        category={category}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-display font-bold text-xs sm:text-sm text-white truncate">
+                          {cand.title}
+                        </span>
+                        {cand.year && (
+                          <span className="px-1.5 py-0.5 rounded bg-vault-800 text-[10px] font-mono text-slate-300">
+                            {cand.year}
+                          </span>
+                        )}
+                        {cand.rating && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">
+                            {cand.rating}
+                          </span>
+                        )}
+                      </div>
+                      {cand.subtitle && (
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {cand.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-600/25 border border-indigo-500/40 text-indigo-200 text-[11px] font-semibold shrink-0 flex items-center gap-1">
+                      {isResolving && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>
+                        {isResolving ? t(lang, 'enrichResolving') : t(lang, 'enrichSelectBtn')}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

@@ -159,6 +159,10 @@ export const TRANSLATIONS = {
     enrichNetworkError: 'API is temporarily unavailable or request failed.',
     enrichInvalidKey:
       'API rejected the key (401/403). Check your key in Data / Backup.',
+    enrichPickerTitle: 'Select the matching title',
+    enrichPickerHint: 'Click a result to fill empty fields only',
+    enrichResolving: 'Loading details...',
+    enrichSelectBtn: 'Select',
 
     dataModalTitle: 'Library Data, Backup & Import',
     dataModalSubtitle: 'Local-first storage with JSON & CSV import/export',
@@ -363,6 +367,10 @@ export const TRANSLATIONS = {
     enrichNetworkError: 'API недоступен или запрос завершился ошибкой.',
     enrichInvalidKey:
       'API отклонил ключ (401/403). Проверьте ключ в «Данные / Бэкап».',
+    enrichPickerTitle: 'Выберите подходящий тайтл',
+    enrichPickerHint: 'Нажмите на вариант, чтобы заполнить только пустые поля',
+    enrichResolving: 'Загрузка данных...',
+    enrichSelectBtn: 'Выбрать',
 
     dataModalTitle: 'Данные библиотеки, Бэкап и Импорт',
     dataModalSubtitle: 'Локальное хранение в браузере + экспорт и импорт JSON / CSV',

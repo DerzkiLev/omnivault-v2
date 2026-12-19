@@ -174,5 +174,5 @@ export const AUTHORITY_SOURCES_BY_CAT: Record<MediaCategory, string[]> = {
   series: ['IMDb', 'TMDB', 'Letterboxd', 'Metacritic', 'Kinopoisk'],
   anime: ['MyAnimeList', 'AniList', 'Shikimori', 'IMDb'],
   game: ['Metacritic', 'Steam', 'OpenCritic', 'IGN'],
-  book: ['Goodreads', 'Open Library', 'FantLab', 'NYT Books'],
+  book: ['Goodreads', 'Open Library', 'Google Books', 'FantLab', 'NYT Books'],
 };

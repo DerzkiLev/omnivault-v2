@@ -109,7 +109,7 @@ export function MediaFormModal({
   const [author, setAuthor] = useState(editItem?.author ?? '');
   const [authorRu, setAuthorRu] = useState(editItem?.authorRu ?? '');
 
-  const [myRating, setMyRating] = useState<number>(editItem?.myRating ?? 8.5);
+  const [myRating, setMyRating] = useState<number>(editItem?.myRating ?? 0);
   const [authoritySource, setAuthoritySource] = useState<string>(
     editItem?.authoritySource || AUTHORITY_SOURCES_BY_CAT[initialCategory][0],
   );

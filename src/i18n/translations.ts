@@ -144,10 +144,13 @@ export const TRANSLATIONS = {
     fieldNotes: 'Personal Review / My Thoughts',
     saveTitleBtn: 'Save to Library',
 
-    enrichBtn: 'Auto-Fill (Enrich)',
+    enrichBtn: 'Enrich',
     enrichLoading: 'Searching...',
     enrichEnterTitleFirst: 'Enter a title (or Steam URL for games) first.',
     enrichSuccessFilled: 'Filled empty fields',
+    enrichAutoTranslatedNote: 'incl. auto-translated RU',
+    selectStatusPlaceholder: 'Select status',
+    statusRequiredHint: 'Please select a status before saving.',
     enrichNothingToFill: 'Match found, but all supported fields are already filled.',
     enrichNotFound: 'Nothing found for this title.',
     enrichMissingTmdbKey:
@@ -352,10 +355,13 @@ export const TRANSLATIONS = {
     fieldNotes: 'Личные заметки / Мои мысли',
     saveTitleBtn: 'Сохранить в библиотеку',
 
-    enrichBtn: 'Автозаполнить (Enrich)',
+    enrichBtn: 'Автозаполнить',
     enrichLoading: 'Поиск...',
     enrichEnterTitleFirst: 'Сначала введите название (или ссылку Steam для игр).',
     enrichSuccessFilled: 'Заполнено пустых полей',
+    enrichAutoTranslatedNote: 'вкл. автоперевод RU',
+    selectStatusPlaceholder: 'Выберите статус',
+    statusRequiredHint: 'Пожалуйста, выберите статус перед сохранением.',
     enrichNothingToFill: 'Тайтл найден, но все заполняемые поля уже заполнены.',
     enrichNotFound: 'По этому названию ничего не найдено.',
     enrichMissingTmdbKey:

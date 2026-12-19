@@ -169,3 +169,15 @@ export function matchesYearEra(year: number | null, era: YearEra): boolean {
   if (era === 'classic') return y > 0 && y < 1990;
   return true;
 }
+
+export function resolvePosterUrl(poster: string): string {
+  const clean = (poster || '').trim();
+  if (!clean) return '';
+  if (/^(https?:|data:|blob:)/i.test(clean)) return clean;
+
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  if (clean.startsWith(normalizedBase)) return clean;
+  const relative = clean.replace(/^\/+/, '');
+  return `${normalizedBase}${relative}`;
+}

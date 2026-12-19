@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Film, Gamepad2, Sparkles, Tv } from 'lucide-react';
 import type { MediaCategory } from '@/types/media';
+import { resolvePosterUrl } from '@/utils/mediaHelpers';
 
 interface PosterImageProps {
   src: string;
@@ -26,14 +27,16 @@ const CATEGORY_GRADIENT: Record<MediaCategory, string> = {
 };
 
 export function PosterImage({ src, alt, category, className = '' }: PosterImageProps) {
-  const [currentSrc, setCurrentSrc] = useState(src);
+  const resolvedSrc = resolvePosterUrl(src);
+  const [currentSrc, setCurrentSrc] = useState(resolvedSrc);
   const [triedHeader, setTriedHeader] = useState(false);
-  const [failed, setFailed] = useState(!src);
+  const [failed, setFailed] = useState(!resolvedSrc);
 
   useEffect(() => {
-    setCurrentSrc(src);
+    const nextSrc = resolvePosterUrl(src);
+    setCurrentSrc(nextSrc);
     setTriedHeader(false);
-    setFailed(!src);
+    setFailed(!nextSrc);
   }, [src]);
 
   const handleError = () => {

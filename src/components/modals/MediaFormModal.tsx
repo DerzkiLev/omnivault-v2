@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Award,
   BookOpen,
@@ -91,7 +91,9 @@ export function MediaFormModal({
   const [year, setYear] = useState<string>(
     editItem?.year ? String(editItem.year) : '',
   );
-  const [status, setStatus] = useState<MediaStatus>(editItem?.status ?? 'Completed');
+  const [status, setStatus] = useState<MediaStatus | ''>(editItem?.status ?? '');
+  const [statusError, setStatusError] = useState(false);
+  const statusSelectRef = useRef<HTMLSelectElement>(null);
   const [duration, setDuration] = useState<string>(
     editItem?.duration ? String(editItem.duration) : '',
   );
@@ -218,10 +220,12 @@ export function MediaFormModal({
     noteCode?: 'steam_only',
   ) => {
     let filledCount = 0;
+    let filledRuField = false;
 
     if (!titleRu.trim() && d.titleRu) {
       setTitleRu(d.titleRu);
       filledCount += 1;
+      filledRuField = true;
     }
     if (category === 'anime' && !titleRomaji.trim() && d.titleRomaji) {
       setTitleRomaji(d.titleRomaji);
@@ -257,6 +261,15 @@ export function MediaFormModal({
     }
     if (
       (category === 'movie' || category === 'series' || category === 'anime') &&
+      !directorRu.trim() &&
+      d.directorRu
+    ) {
+      setDirectorRu(d.directorRu);
+      filledCount += 1;
+      filledRuField = true;
+    }
+    if (
+      (category === 'movie' || category === 'series' || category === 'anime') &&
       !actorsText.trim() &&
       d.actors &&
       d.actors.length > 0
@@ -274,6 +287,11 @@ export function MediaFormModal({
     if ((category === 'book' || category === 'anime') && !author.trim() && d.author) {
       setAuthor(d.author);
       filledCount += 1;
+    }
+    if ((category === 'book' || category === 'anime') && !authorRu.trim() && d.authorRu) {
+      setAuthorRu(d.authorRu);
+      filledCount += 1;
+      filledRuField = true;
     }
     if (!poster.trim() && d.poster) {
       setPoster(d.poster);
@@ -305,9 +323,13 @@ export function MediaFormModal({
         text: `${source}: ${t(lang, 'enrichNothingToFill')}`,
       });
     } else {
+      const autoNote =
+        d.autoTranslatedRu && filledRuField
+          ? ` • ${t(lang, 'enrichAutoTranslatedNote')}`
+          : '';
       setEnrichNotice({
         tone: 'emerald',
-        text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})`,
+        text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})${autoNote}`,
       });
     }
   };
@@ -316,7 +338,16 @@ export function MediaFormModal({
     setResolvingId(candidate.id);
     setEnrichNotice(null);
     try {
-      const resolved = await resolveEnrichCandidate(candidate);
+      const resolved = await resolveEnrichCandidate(candidate, {
+        category,
+        needTitleRu: !titleRu.trim(),
+        needCreatorRu:
+          category === 'book'
+            ? !authorRu.trim()
+            : category === 'movie' || category === 'series'
+              ? !directorRu.trim()
+              : false,
+      });
       if (!resolved.ok) {
         setEnrichNotice({
           tone: 'rose',
@@ -407,6 +438,12 @@ export function MediaFormModal({
     e.preventDefault();
     const cleanTitle = title.trim();
     if (!cleanTitle) return;
+
+    if (!status) {
+      setStatusError(true);
+      statusSelectRef.current?.focus();
+      return;
+    }
 
     const now = Date.now();
     const parsedYear = parseInt(year, 10);
@@ -757,16 +794,33 @@ export function MediaFormModal({
                     {t(lang, 'fieldStatus')}
                   </label>
                   <select
+                    ref={statusSelectRef}
                     value={status}
-                    onChange={(e) => setStatus(e.target.value as MediaStatus)}
-                    className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                    onChange={(e) => {
+                      setStatus(e.target.value as MediaStatus);
+                      setStatusError(false);
+                    }}
+                    aria-invalid={statusError}
+                    className={`w-full px-3.5 py-2 bg-vault-950 rounded-xl text-sm outline-none border transition-colors ${
+                      statusError
+                        ? 'border-rose-500 ring-2 ring-rose-500/20 text-slate-300'
+                        : 'border-white/10 focus:border-indigo-500'
+                    } ${status ? 'text-white' : 'text-slate-400'}`}
                   >
+                    <option value="" disabled className="bg-vault-950 text-slate-400">
+                      {t(lang, 'selectStatusPlaceholder')}
+                    </option>
                     {MEDIA_STATUSES.map((st) => (
-                      <option key={st} value={st}>
+                      <option key={st} value={st} className="bg-vault-950 text-white">
                         {translateStatus(st, lang, category)}
                       </option>
                     ))}
                   </select>
+                  {statusError && (
+                    <p className="text-[11px] text-rose-400 mt-1">
+                      {t(lang, 'statusRequiredHint')}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1197,10 +1251,10 @@ export function MediaFormModal({
                 {t(lang, 'fieldPosterUrl')}
               </label>
               <input
-                type="url"
+                type="text"
                 value={poster}
                 onChange={(e) => setPoster(e.target.value)}
-                placeholder="https://..."
+                placeholder="https://... or covers/poster.png"
                 className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
               />
             </div>

@@ -52,9 +52,11 @@ export interface EnrichedFields {
   seasons?: number | null;
   episodes?: number | null;
   director?: string;
+  directorRu?: string;
   actors?: string[];
   studio?: string;
   author?: string;
+  authorRu?: string;
   platform?: string;
   genres?: string[];
   authorityRating?: number;
@@ -63,6 +65,13 @@ export interface EnrichedFields {
   trailerUrl?: string;
   description?: string;
   subType?: MediaSubType;
+  autoTranslatedRu?: boolean;
+}
+
+export interface EnrichResolveOptions {
+  category: MediaCategory;
+  needTitleRu?: boolean;
+  needCreatorRu?: boolean;
 }
 
 export interface EnrichSearchParams {
@@ -1151,13 +1160,8 @@ async function resolveTmdbCandidate(
       key,
     );
     const detailPromise = fetchWithTimeout(detailReq.url, detailReq.init);
-    const ruPromise =
-      lang === 'ru'
-        ? fetchWithTimeout(
-            buildTmdbRequest(`/${endpoint}/${tmdbId}?language=ru-RU`, key).url,
-            buildTmdbRequest(`/${endpoint}/${tmdbId}?language=ru-RU`, key).init,
-          ).catch(() => null)
-        : Promise.resolve(null);
+    const ruReq = buildTmdbRequest(`/${endpoint}/${tmdbId}?language=ru-RU`, key);
+    const ruPromise = fetchWithTimeout(ruReq.url, ruReq.init).catch(() => null);
 
     const [detailRes, ruRes] = await Promise.all([detailPromise, ruPromise]);
     if (!detailRes.ok) {
@@ -1443,28 +1447,202 @@ export async function searchEnrichCandidates(
   return searchTmdb(params.category, cleanTitle, params.year, params.lang);
 }
 
+const RU_LOOKUP_TIMEOUT_MS = 4500;
+
+function hasCyrillic(str?: string | null): boolean {
+  return Boolean(str && /[А-Яа-яЁё]/.test(str));
+}
+
+async function fetchWithShortTimeout(input: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), RU_LOOKUP_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function translateEnToRu(text: string): Promise<string | null> {
+  const clean = text.trim();
+  if (!clean || hasCyrillic(clean)) return null;
+
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+      clean,
+    )}&langpair=en|ru`;
+    const res = await fetchWithShortTimeout(url);
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      responseStatus?: number;
+      responseData?: { translatedText?: string };
+    };
+    if (json.responseStatus !== 200) return null;
+
+    const translated = (json.responseData?.translatedText || '').trim();
+    if (!translated) return null;
+    if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) return null;
+    if (translated.toLowerCase() === clean.toLowerCase()) return null;
+    if (!hasCyrillic(translated)) return null;
+    return translated;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBookRussianEdition(
+  title: string,
+  author?: string,
+): Promise<{ titleRu?: string; authorRu?: string }> {
+  const hints = extractAuthorHints(author);
+  const query = hints.surname ? `${title} ${hints.surname}` : title;
+  try {
+    const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(
+      query,
+    )}&langRestrict=ru&maxResults=5`;
+    const res = await fetchWithShortTimeout(url);
+    if (!res.ok) return {};
+
+    const json = (await res.json()) as { items?: GoogleBooksVolume[] };
+    const items = json.items ?? [];
+    if (items.length === 0) return {};
+
+    const cyrillicTitleItems = items.filter((vol) => hasCyrillic(vol.volumeInfo?.title));
+    if (cyrillicTitleItems.length === 0) return {};
+
+    const best =
+      (hints.surname
+        ? cyrillicTitleItems.find((vol) => {
+            const authors = (vol.volumeInfo?.authors ?? []).join(' ');
+            return (
+              hasCyrillic(authors) ||
+              new Set(tokenize(authors)).has(hints.surname)
+            );
+          })
+        : undefined) ||
+      cyrillicTitleItems.find((vol) =>
+        hasCyrillic((vol.volumeInfo?.authors ?? []).join(' ')),
+      ) ||
+      cyrillicTitleItems[0];
+
+    const info = best.volumeInfo;
+    const titleRu = hasCyrillic(info?.title) ? info?.title?.trim() : undefined;
+    const firstAuthor = info?.authors?.[0]?.trim();
+    const authorRu = hasCyrillic(firstAuthor) ? firstAuthor : undefined;
+    return { titleRu, authorRu };
+  } catch {
+    return {};
+  }
+}
+
 export async function resolveEnrichCandidate(
   candidate: EnrichCandidate,
+  options?: EnrichResolveOptions,
 ): Promise<EnrichResolveResult> {
+  let baseResult: EnrichResolveResult;
+
   if (candidate.fields && !candidate.resolvePayload) {
-    return {
+    baseResult = {
       ok: true,
       source: candidate.source,
-      data: candidate.fields,
+      data: { ...candidate.fields },
       noteCode: candidate.noteCode,
     };
+  } else {
+    const payload = candidate.resolvePayload;
+    if (!payload) {
+      return { ok: false, detail: 'No candidate payload' };
+    }
+
+    if (payload.provider === 'openlibrary') {
+      baseResult = await resolveOpenLibraryCandidate(payload.workKey, payload.baseFields);
+    } else if (payload.provider === 'tmdb') {
+      baseResult = await resolveTmdbCandidate(payload.category, payload.tmdbId, payload.lang);
+    } else {
+      baseResult = await resolveRawgCandidate(payload.slug, payload.baseFields, payload.steamPoster);
+    }
   }
 
-  const payload = candidate.resolvePayload;
-  if (!payload) {
-    return { ok: false, detail: 'No candidate payload' };
+  if (!baseResult.ok || !options || (!options.needTitleRu && !options.needCreatorRu)) {
+    return baseResult;
   }
 
-  if (payload.provider === 'openlibrary') {
-    return resolveOpenLibraryCandidate(payload.workKey, payload.baseFields);
+  const data: EnrichedFields = { ...baseResult.data };
+  let autoTranslated = false;
+
+  if (options.category === 'book') {
+    if (options.needTitleRu && !data.titleRu && hasCyrillic(candidate.title)) {
+      data.titleRu = candidate.title.trim();
+    }
+    if (options.needCreatorRu && !data.authorRu && hasCyrillic(data.author)) {
+      data.authorRu = data.author!.trim();
+    }
+
+    if (
+      (options.needTitleRu && !data.titleRu) ||
+      (options.needCreatorRu && !data.authorRu)
+    ) {
+      const ruEdition = await fetchBookRussianEdition(candidate.title, data.author);
+      if (options.needTitleRu && !data.titleRu && ruEdition.titleRu) {
+        data.titleRu = ruEdition.titleRu;
+      }
+      if (options.needCreatorRu && !data.authorRu && ruEdition.authorRu) {
+        data.authorRu = ruEdition.authorRu;
+      }
+    }
+
+    const [tTitle, tAuthor] = await Promise.all([
+      options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)
+        ? translateEnToRu(candidate.title)
+        : Promise.resolve(null),
+      options.needCreatorRu && data.author && !data.authorRu && !hasCyrillic(data.author)
+        ? translateEnToRu(data.author)
+        : Promise.resolve(null),
+    ]);
+
+    if (tTitle) {
+      data.titleRu = tTitle;
+      autoTranslated = true;
+    }
+    if (tAuthor) {
+      data.authorRu = tAuthor;
+      autoTranslated = true;
+    }
+  } else if (options.category === 'movie' || options.category === 'series') {
+    const [tTitle, tDirector] = await Promise.all([
+      options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)
+        ? translateEnToRu(candidate.title)
+        : Promise.resolve(null),
+      options.needCreatorRu && data.director && !data.directorRu && !hasCyrillic(data.director)
+        ? translateEnToRu(data.director)
+        : Promise.resolve(null),
+    ]);
+
+    if (tTitle) {
+      data.titleRu = tTitle;
+      autoTranslated = true;
+    }
+    if (tDirector) {
+      data.directorRu = tDirector;
+      autoTranslated = true;
+    }
+  } else if (options.category === 'anime') {
+    if (options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)) {
+      const tTitle = await translateEnToRu(candidate.title);
+      if (tTitle) {
+        data.titleRu = tTitle;
+        autoTranslated = true;
+      }
+    }
   }
-  if (payload.provider === 'tmdb') {
-    return resolveTmdbCandidate(payload.category, payload.tmdbId, payload.lang);
+
+  if (autoTranslated) {
+    data.autoTranslatedRu = true;
   }
-  return resolveRawgCandidate(payload.slug, payload.baseFields, payload.steamPoster);
+
+  return {
+    ...baseResult,
+    data,
+  };
 }

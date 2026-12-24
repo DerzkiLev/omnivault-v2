@@ -45,7 +45,9 @@ export function setStoredRawgKey(val: string): void {
  * Personal fields (`myRating`, `status`, `notes`, `tags`) are intentionally excluded.
  */
 export interface EnrichedFields {
+  title?: string;
   titleRu?: string;
+  titleRuAutoTranslated?: boolean;
   titleRomaji?: string;
   year?: number | null;
   duration?: number | null;
@@ -71,6 +73,7 @@ export interface EnrichedFields {
 export interface EnrichResolveOptions {
   category: MediaCategory;
   needTitleRu?: boolean;
+  allowAutoTranslateTitleRu?: boolean;
   needCreatorRu?: boolean;
 }
 
@@ -1212,6 +1215,7 @@ async function resolveTmdbCandidate(
       ok: true,
       source: 'TMDB',
       data: {
+        title: (detail.title || detail.name || '').trim() || undefined,
         titleRu: titleRu || undefined,
         year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : undefined,
         duration: category === 'movie' && detail.runtime ? detail.runtime : undefined,
@@ -1564,16 +1568,30 @@ export async function resolveEnrichCandidate(
     }
   }
 
-  if (!baseResult.ok || !options || (!options.needTitleRu && !options.needCreatorRu)) {
+  if (!baseResult.ok) {
     return baseResult;
   }
 
   const data: EnrichedFields = { ...baseResult.data };
+  if (!data.title && candidate.noteCode !== 'steam_only' && candidate.title.trim()) {
+    data.title = candidate.title.trim();
+  }
+
+  if (!options || (!options.needTitleRu && !options.needCreatorRu)) {
+    return {
+      ...baseResult,
+      data,
+    };
+  }
+
+  const shouldAutoTranslateTitleRu =
+    Boolean(options.needTitleRu) && options.allowAutoTranslateTitleRu !== false;
+  const canonicalTitle = data.title || candidate.title;
   let autoTranslated = false;
 
   if (options.category === 'book') {
-    if (options.needTitleRu && !data.titleRu && hasCyrillic(candidate.title)) {
-      data.titleRu = candidate.title.trim();
+    if (options.needTitleRu && !data.titleRu && hasCyrillic(canonicalTitle)) {
+      data.titleRu = canonicalTitle.trim();
     }
     if (options.needCreatorRu && !data.authorRu && hasCyrillic(data.author)) {
       data.authorRu = data.author!.trim();
@@ -1583,7 +1601,7 @@ export async function resolveEnrichCandidate(
       (options.needTitleRu && !data.titleRu) ||
       (options.needCreatorRu && !data.authorRu)
     ) {
-      const ruEdition = await fetchBookRussianEdition(candidate.title, data.author);
+      const ruEdition = await fetchBookRussianEdition(canonicalTitle, data.author);
       if (options.needTitleRu && !data.titleRu && ruEdition.titleRu) {
         data.titleRu = ruEdition.titleRu;
       }
@@ -1593,8 +1611,8 @@ export async function resolveEnrichCandidate(
     }
 
     const [tTitle, tAuthor] = await Promise.all([
-      options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)
-        ? translateEnToRu(candidate.title)
+      shouldAutoTranslateTitleRu && !data.titleRu && !hasCyrillic(canonicalTitle)
+        ? translateEnToRu(canonicalTitle)
         : Promise.resolve(null),
       options.needCreatorRu && data.author && !data.authorRu && !hasCyrillic(data.author)
         ? translateEnToRu(data.author)
@@ -1603,6 +1621,7 @@ export async function resolveEnrichCandidate(
 
     if (tTitle) {
       data.titleRu = tTitle;
+      data.titleRuAutoTranslated = true;
       autoTranslated = true;
     }
     if (tAuthor) {
@@ -1611,8 +1630,8 @@ export async function resolveEnrichCandidate(
     }
   } else if (options.category === 'movie' || options.category === 'series') {
     const [tTitle, tDirector] = await Promise.all([
-      options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)
-        ? translateEnToRu(candidate.title)
+      shouldAutoTranslateTitleRu && !data.titleRu && !hasCyrillic(canonicalTitle)
+        ? translateEnToRu(canonicalTitle)
         : Promise.resolve(null),
       options.needCreatorRu && data.director && !data.directorRu && !hasCyrillic(data.director)
         ? translateEnToRu(data.director)
@@ -1621,6 +1640,7 @@ export async function resolveEnrichCandidate(
 
     if (tTitle) {
       data.titleRu = tTitle;
+      data.titleRuAutoTranslated = true;
       autoTranslated = true;
     }
     if (tDirector) {
@@ -1628,10 +1648,11 @@ export async function resolveEnrichCandidate(
       autoTranslated = true;
     }
   } else if (options.category === 'anime') {
-    if (options.needTitleRu && !data.titleRu && !hasCyrillic(candidate.title)) {
-      const tTitle = await translateEnToRu(candidate.title);
+    if (shouldAutoTranslateTitleRu && !data.titleRu && !hasCyrillic(canonicalTitle)) {
+      const tTitle = await translateEnToRu(canonicalTitle);
       if (tTitle) {
         data.titleRu = tTitle;
+        data.titleRuAutoTranslated = true;
         autoTranslated = true;
       }
     }

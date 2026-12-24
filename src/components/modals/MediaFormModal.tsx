@@ -220,12 +220,24 @@ export function MediaFormModal({
     noteCode?: 'steam_only',
   ) => {
     let filledCount = 0;
-    let filledRuField = false;
+    let filledAutoRuField = false;
+
+    if (d.title && d.title.trim() && d.title.trim() !== title.trim()) {
+      setTitle(d.title.trim());
+      filledCount += 1;
+    }
 
     if (!titleRu.trim() && d.titleRu) {
-      setTitleRu(d.titleRu);
+      setTitleRu(d.titleRu.trim());
       filledCount += 1;
-      filledRuField = true;
+      if (d.titleRuAutoTranslated) filledAutoRuField = true;
+    } else if (
+      d.titleRu &&
+      !d.titleRuAutoTranslated &&
+      d.titleRu.trim() !== titleRu.trim()
+    ) {
+      setTitleRu(d.titleRu.trim());
+      filledCount += 1;
     }
     if (category === 'anime' && !titleRomaji.trim() && d.titleRomaji) {
       setTitleRomaji(d.titleRomaji);
@@ -266,7 +278,7 @@ export function MediaFormModal({
     ) {
       setDirectorRu(d.directorRu);
       filledCount += 1;
-      filledRuField = true;
+      if (d.autoTranslatedRu) filledAutoRuField = true;
     }
     if (
       (category === 'movie' || category === 'series' || category === 'anime') &&
@@ -291,7 +303,7 @@ export function MediaFormModal({
     if ((category === 'book' || category === 'anime') && !authorRu.trim() && d.authorRu) {
       setAuthorRu(d.authorRu);
       filledCount += 1;
-      filledRuField = true;
+      if (d.autoTranslatedRu) filledAutoRuField = true;
     }
     if (!poster.trim() && d.poster) {
       setPoster(d.poster);
@@ -323,10 +335,9 @@ export function MediaFormModal({
         text: `${source}: ${t(lang, 'enrichNothingToFill')}`,
       });
     } else {
-      const autoNote =
-        d.autoTranslatedRu && filledRuField
-          ? ` • ${t(lang, 'enrichAutoTranslatedNote')}`
-          : '';
+      const autoNote = filledAutoRuField
+        ? ` • ${t(lang, 'enrichAutoTranslatedNote')}`
+        : '';
       setEnrichNotice({
         tone: 'emerald',
         text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})${autoNote}`,
@@ -340,7 +351,8 @@ export function MediaFormModal({
     try {
       const resolved = await resolveEnrichCandidate(candidate, {
         category,
-        needTitleRu: !titleRu.trim(),
+        needTitleRu: true,
+        allowAutoTranslateTitleRu: !titleRu.trim(),
         needCreatorRu:
           category === 'book'
             ? !authorRu.trim()

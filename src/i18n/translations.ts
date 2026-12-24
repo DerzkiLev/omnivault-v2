@@ -163,7 +163,7 @@ export const TRANSLATIONS = {
     enrichInvalidKey:
       'API rejected the key (401/403). Check your key in Data / Backup.',
     enrichPickerTitle: 'Select the matching title',
-    enrichPickerHint: 'Click a result to fill empty fields only',
+    enrichPickerHint: 'Click a result to update the title and fill empty fields',
     enrichResolving: 'Loading details...',
     enrichSelectBtn: 'Select',
 
@@ -374,7 +374,7 @@ export const TRANSLATIONS = {
     enrichInvalidKey:
       'API отклонил ключ (401/403). Проверьте ключ в «Данные / Бэкап».',
     enrichPickerTitle: 'Выберите подходящий тайтл',
-    enrichPickerHint: 'Нажмите на вариант, чтобы заполнить только пустые поля',
+    enrichPickerHint: 'Нажмите на вариант: название обновится на выбранное, остальные пустые поля заполнятся автоматически',
     enrichResolving: 'Загрузка данных...',
     enrichSelectBtn: 'Выбрать',
 

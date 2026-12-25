@@ -60,10 +60,13 @@ export interface EnrichedFields {
   author?: string;
   authorRu?: string;
   platform?: string;
+  storeUrl?: string;
   genres?: string[];
   authorityRating?: number;
   authoritySource?: string;
   poster?: string;
+  posterIsSteam?: boolean;
+  posterIsHorizontal?: boolean;
   trailerUrl?: string;
   description?: string;
   subType?: MediaSubType;
@@ -1268,6 +1271,10 @@ interface RawgDetailResponse {
   publishers?: Array<{ name?: string }>;
 }
 
+interface RawgStoresResponse {
+  results?: Array<{ url?: string }>;
+}
+
 async function searchGames(
   title: string,
   year: number | null,
@@ -1292,6 +1299,8 @@ async function searchGames(
         noteCode: 'steam_only',
         fields: {
           poster: steamPoster,
+          posterIsSteam: true,
+          posterIsHorizontal: false,
           platform: 'Steam',
         },
       },
@@ -1348,8 +1357,11 @@ async function searchGames(
         .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
         .filter(Boolean);
 
+      const hasRawgBg = Boolean(game.background_image);
       const baseFields: EnrichedFields = {
         poster: steamPoster || game.background_image || undefined,
+        posterIsSteam: Boolean(steamPoster),
+        posterIsHorizontal: !steamPoster && hasRawgBg,
         platform: steamPoster ? 'Steam' : undefined,
         year: validYear ?? undefined,
         genres: genres.length > 0 ? genres : undefined,
@@ -1400,15 +1412,60 @@ async function resolveRawgCandidate(
   steamPoster?: string,
 ): Promise<EnrichResolveResult> {
   const rawgKey = getStoredRawgKey();
-  const source = steamPoster ? 'Steam + RAWG' : 'RAWG';
+  const baseSource = steamPoster ? 'Steam + RAWG' : 'RAWG';
   if (!slug || !rawgKey) {
-    return { ok: true, source, data: baseFields };
+    return {
+      ok: true,
+      source: baseSource,
+      data: steamPoster
+        ? { ...baseFields, poster: steamPoster, posterIsSteam: true, posterIsHorizontal: false }
+        : baseFields,
+    };
   }
 
   try {
-    const detailRes = await fetchWithTimeout(
+    const detailPromise = fetchWithTimeout(
       `https://api.rawg.io/api/games/${encodeURIComponent(slug)}?key=${encodeURIComponent(rawgKey)}`,
     );
+    const storesPromise = !steamPoster
+      ? fetchWithTimeout(
+          `https://api.rawg.io/api/games/${encodeURIComponent(slug)}/stores?key=${encodeURIComponent(rawgKey)}`,
+        ).catch(() => null)
+      : Promise.resolve(null);
+
+    const [detailRes, storesRes] = await Promise.all([detailPromise, storesPromise]);
+
+    let finalSteamPoster = steamPoster;
+    let discoveredSteamUrl: string | undefined;
+
+    if (!finalSteamPoster && storesRes && storesRes.ok) {
+      const storesData = (await storesRes.json()) as RawgStoresResponse;
+      for (const entry of storesData.results ?? []) {
+        const entryUrl = (entry.url || '').trim();
+        const foundAppId = extractSteamAppId(entryUrl);
+        if (foundAppId) {
+          finalSteamPoster = getSteamCoverUrl(foundAppId);
+          discoveredSteamUrl = entryUrl;
+          break;
+        }
+      }
+    }
+
+    const source = finalSteamPoster ? 'Steam + RAWG' : 'RAWG';
+    const posterFields: Partial<EnrichedFields> = finalSteamPoster
+      ? {
+          poster: finalSteamPoster,
+          posterIsSteam: true,
+          posterIsHorizontal: false,
+          platform: 'Steam',
+          ...(discoveredSteamUrl ? { storeUrl: discoveredSteamUrl } : {}),
+        }
+      : {
+          poster: baseFields.poster,
+          posterIsSteam: false,
+          posterIsHorizontal: Boolean(baseFields.poster),
+        };
+
     if (detailRes.ok) {
       const detail = (await detailRes.json()) as RawgDetailResponse;
       const studioName =
@@ -1419,16 +1476,32 @@ async function resolveRawgCandidate(
         source,
         data: {
           ...baseFields,
+          ...posterFields,
           studio: studioName || undefined,
           description: description || undefined,
         },
       };
     }
+
+    return {
+      ok: true,
+      source,
+      data: {
+        ...baseFields,
+        ...posterFields,
+      },
+    };
   } catch {
     // Optional detail enrichment
   }
 
-  return { ok: true, source, data: baseFields };
+  return {
+    ok: true,
+    source: baseSource,
+    data: steamPoster
+      ? { ...baseFields, poster: steamPoster, posterIsSteam: true, posterIsHorizontal: false }
+      : baseFields,
+  };
 }
 
 // ============================================================================

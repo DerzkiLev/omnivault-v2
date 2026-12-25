@@ -159,6 +159,8 @@ export const TRANSLATIONS = {
       'Add a RAWG API key in Data / Backup for full game metadata (or paste a Steam URL for cover).',
     enrichSteamCoverOnly:
       'Steam cover extracted. Add a RAWG API key in Data / Backup for studio, genres & description.',
+    enrichHorizontalArtWarning:
+      'Horizontal RAWG art used — may crop in 2:3 cards (paste a Steam URL for a vertical cover).',
     enrichNetworkError: 'API is temporarily unavailable or request failed.',
     enrichInvalidKey:
       'API rejected the key (401/403). Check your key in Data / Backup.',
@@ -370,6 +372,8 @@ export const TRANSLATIONS = {
       'Укажите RAWG API ключ в окне «Данные / Бэкап» для полных данных игры (или вставьте ссылку Steam для обложки).',
     enrichSteamCoverOnly:
       'Обложка Steam подставлена. Добавьте RAWG API ключ в «Данные / Бэкап» для студии, жанров и описания.',
+    enrichHorizontalArtWarning:
+      'Подставлен горизонтальный арт RAWG — в карточке 2:3 края могут обрезаться (вставьте ссылку Steam для вертикальной обложки).',
     enrichNetworkError: 'API недоступен или запрос завершился ошибкой.',
     enrichInvalidKey:
       'API отклонил ключ (401/403). Проверьте ключ в «Данные / Бэкап».',

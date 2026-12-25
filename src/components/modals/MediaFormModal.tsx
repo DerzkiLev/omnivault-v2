@@ -181,7 +181,7 @@ export function MediaFormModal({
     if (!trimmed) return;
     setPlatform(detectGamePlatform(trimmed));
     const appId = extractSteamAppId(trimmed);
-    if (appId && !poster.trim()) {
+    if (appId && (!poster.trim() || poster.includes('media.rawg.io'))) {
       setPoster(getSteamCoverUrl(appId));
     }
   };
@@ -296,6 +296,10 @@ export function MediaFormModal({
     if (category === 'game' && d.platform && platform !== d.platform) {
       setPlatform(d.platform);
     }
+    if (category === 'game' && !storeUrl.trim() && d.storeUrl) {
+      setStoreUrl(d.storeUrl);
+      filledCount += 1;
+    }
     if ((category === 'book' || category === 'anime') && !author.trim() && d.author) {
       setAuthor(d.author);
       filledCount += 1;
@@ -305,9 +309,22 @@ export function MediaFormModal({
       filledCount += 1;
       if (d.autoTranslatedRu) filledAutoRuField = true;
     }
-    if (!poster.trim() && d.poster) {
-      setPoster(d.poster);
-      filledCount += 1;
+    let appliedHorizontalPoster = false;
+    if (d.poster) {
+      if (!poster.trim()) {
+        setPoster(d.poster);
+        filledCount += 1;
+        if (d.posterIsHorizontal && !d.posterIsSteam) {
+          appliedHorizontalPoster = true;
+        }
+      } else if (
+        category === 'game' &&
+        d.posterIsSteam &&
+        poster.includes('media.rawg.io')
+      ) {
+        setPoster(d.poster);
+        filledCount += 1;
+      }
     }
     if (!trailerUrl.trim() && d.trailerUrl) {
       setTrailerUrl(d.trailerUrl);
@@ -338,10 +355,17 @@ export function MediaFormModal({
       const autoNote = filledAutoRuField
         ? ` • ${t(lang, 'enrichAutoTranslatedNote')}`
         : '';
-      setEnrichNotice({
-        tone: 'emerald',
-        text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})${autoNote}`,
-      });
+      if (appliedHorizontalPoster) {
+        setEnrichNotice({
+          tone: 'amber',
+          text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})${autoNote} — ${t(lang, 'enrichHorizontalArtWarning')}`,
+        });
+      } else {
+        setEnrichNotice({
+          tone: 'emerald',
+          text: `${source}: ${t(lang, 'enrichSuccessFilled')} (${filledCount})${autoNote}`,
+        });
+      }
     }
   };
 

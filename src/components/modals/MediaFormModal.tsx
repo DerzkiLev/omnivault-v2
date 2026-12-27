@@ -15,6 +15,7 @@ import {
   Loader2,
   MessageSquareHeart,
   Plus,
+  Search,
   Sparkles,
   Star,
   Tv,
@@ -29,7 +30,12 @@ import {
   GAME_PLATFORMS,
   MEDIA_STATUSES,
 } from '@/config/mediaConfig';
-import { t, translateGenre, translateStatus } from '@/i18n/translations';
+import { t, translateStatus } from '@/i18n/translations';
+import {
+  canonicalizeGenre,
+  matchesBilingualLabel,
+  normalizeTaxonomyKey,
+} from '@/utils/genreUtils';
 import type {
   ActiveTab,
   Language,
@@ -52,6 +58,8 @@ interface MediaFormModalProps {
   defaultCategory: ActiveTab;
   allKnownTags: string[];
   allItems: MediaItem[];
+  getGenreLabel: (genre: string) => string;
+  getTagLabel: (tag: string) => string;
   onClose: () => void;
   onSave: (item: MediaItem, isEdit: boolean) => void;
 }
@@ -76,6 +84,8 @@ export function MediaFormModal({
   defaultCategory,
   allKnownTags,
   allItems,
+  getGenreLabel,
+  getTagLabel,
   onClose,
   onSave,
 }: MediaFormModalProps) {
@@ -129,24 +139,80 @@ export function MediaFormModal({
 
   const [selectedGenres, setSelectedGenres] = useState<string[]>(editItem?.genres ?? []);
   const [customGenreInput, setCustomGenreInput] = useState('');
+  const [genreSearch, setGenreSearch] = useState('');
+  const [showRareGenres, setShowRareGenres] = useState(false);
   const [tags, setTags] = useState<string[]>(editItem?.tags ?? []);
   const [tagInput, setTagInput] = useState('');
+  const [showAllSuggestedTags, setShowAllSuggestedTags] = useState(false);
 
   const [poster, setPoster] = useState(editItem?.poster ?? '');
   const [trailerUrl, setTrailerUrl] = useState(editItem?.trailerUrl ?? '');
   const [description, setDescription] = useState(editItem?.description ?? '');
   const [notes, setNotes] = useState(editItem?.notes ?? '');
 
-  const availableCategoryGenres = useMemo(() => {
-    const set = new Set<string>(CATEGORY_GENRES[category]);
-    for (const item of allItems) {
-      if (item.category === category) {
-        item.genres.forEach((g) => set.add(g));
+  const { coreCategoryGenres, rareCategoryGenres } = useMemo(() => {
+    const coreKeys = new Set<string>();
+    const coreList: string[] = [];
+    for (const g of CATEGORY_GENRES[category]) {
+      const k = normalizeTaxonomyKey(g);
+      if (k && !coreKeys.has(k)) {
+        coreKeys.add(k);
+        coreList.push(g);
       }
     }
-    selectedGenres.forEach((g) => set.add(g));
-    return Array.from(set);
+
+    const extraFreq = new Map<string, { label: string; count: number }>();
+    for (const item of allItems) {
+      if (item.category !== category) continue;
+      for (const g of item.genres) {
+        const k = normalizeTaxonomyKey(g);
+        if (!k || coreKeys.has(k)) continue;
+        const existing = extraFreq.get(k);
+        if (existing) existing.count += 1;
+        else extraFreq.set(k, { label: g, count: 1 });
+      }
+    }
+    for (const g of selectedGenres) {
+      const k = normalizeTaxonomyKey(g);
+      if (!k || coreKeys.has(k) || extraFreq.has(k)) continue;
+      extraFreq.set(k, { label: g, count: 0 });
+    }
+
+    const rareList = Array.from(extraFreq.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .map((entry) => entry.label);
+
+    return { coreCategoryGenres: coreList, rareCategoryGenres: rareList };
   }, [category, allItems, selectedGenres]);
+
+  const hasSelectedRareGenre = useMemo(
+    () =>
+      rareCategoryGenres.some((rg) => {
+        const rk = normalizeTaxonomyKey(rg);
+        return selectedGenres.some((sg) => normalizeTaxonomyKey(sg) === rk);
+      }),
+    [rareCategoryGenres, selectedGenres],
+  );
+
+  const visibleFormGenres = useMemo(() => {
+    const q = genreSearch.trim();
+    if (q) {
+      return [...coreCategoryGenres, ...rareCategoryGenres].filter((g) =>
+        matchesBilingualLabel(g, getGenreLabel(g), q),
+      );
+    }
+    if (showRareGenres || hasSelectedRareGenre) {
+      return [...coreCategoryGenres, ...rareCategoryGenres];
+    }
+    return coreCategoryGenres;
+  }, [
+    coreCategoryGenres,
+    rareCategoryGenres,
+    genreSearch,
+    showRareGenres,
+    hasSelectedRareGenre,
+    getGenreLabel,
+  ]);
 
   const is100Scale = HUNDRED_POINT_SOURCES.has(authoritySource) || authorityRating > 10;
 
@@ -187,26 +253,35 @@ export function MediaFormModal({
   };
 
   const toggleGenre = (genre: string) => {
-    setSelectedGenres((prev) =>
-      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre],
-    );
+    const targetKey = normalizeTaxonomyKey(genre);
+    setSelectedGenres((prev) => {
+      const exists = prev.some((g) => normalizeTaxonomyKey(g) === targetKey);
+      return exists
+        ? prev.filter((g) => normalizeTaxonomyKey(g) !== targetKey)
+        : [...prev, genre];
+    });
   };
 
   const addCustomGenre = () => {
-    const val = customGenreInput.trim();
-    if (!val) return;
-    if (!selectedGenres.includes(val)) {
-      setSelectedGenres((prev) => [...prev, val]);
+    const canonical = canonicalizeGenre(customGenreInput);
+    if (!canonical) {
+      setCustomGenreInput('');
+      return;
     }
+    const targetKey = normalizeTaxonomyKey(canonical);
+    setSelectedGenres((prev) =>
+      prev.some((g) => normalizeTaxonomyKey(g) === targetKey) ? prev : [...prev, canonical],
+    );
     setCustomGenreInput('');
   };
 
   const addTag = (rawTag: string) => {
-    const clean = rawTag.trim().replace(/^#+/, '');
+    const clean = rawTag.trim().replace(/^#+/, '').replace(/\s+/g, ' ').trim();
     if (!clean) return;
-    if (!tags.includes(clean)) {
-      setTags((prev) => [...prev, clean]);
-    }
+    const targetKey = normalizeTaxonomyKey(clean);
+    setTags((prev) =>
+      prev.some((item) => normalizeTaxonomyKey(item) === targetKey) ? prev : [...prev, clean],
+    );
     setTagInput('');
   };
 
@@ -1161,7 +1236,7 @@ export function MediaFormModal({
 
           {/* Genres Multi-Select */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 {t(lang, 'fieldGenres')}
               </label>
@@ -1188,24 +1263,67 @@ export function MediaFormModal({
                 </button>
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5 p-3 rounded-2xl bg-vault-950/80 border border-white/10 max-h-36 overflow-y-auto">
-              {availableCategoryGenres.map((genre) => {
-                const selected = selectedGenres.includes(genre);
-                return (
-                  <button
-                    key={genre}
-                    type="button"
-                    onClick={() => toggleGenre(genre)}
-                    className={`px-3 py-1 rounded-xl text-xs font-medium transition-all ${
-                      selected
-                        ? 'bg-indigo-600 text-white shadow-sm border border-indigo-400'
-                        : 'bg-vault-900 text-slate-400 hover:text-white border border-white/10'
-                    }`}
-                  >
-                    {translateGenre(genre, lang)}
-                  </button>
-                );
-              })}
+
+            <div className="relative flex items-center w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={genreSearch}
+                onChange={(e) => setGenreSearch(e.target.value)}
+                placeholder={t(lang, 'searchGenresPlaceholder')}
+                className="w-full pl-8 pr-7 py-1.5 bg-vault-950/80 border border-white/10 focus:border-indigo-500 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
+              />
+              {genreSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGenreSearch('')}
+                  className="absolute right-2 text-slate-400 hover:text-white"
+                  aria-label="Clear genre search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 p-3 rounded-2xl bg-vault-950/80 border border-white/10 max-h-40 overflow-y-auto">
+              {visibleFormGenres.length === 0 ? (
+                <span className="text-xs text-slate-500">{t(lang, 'noMatchingGenres')}</span>
+              ) : (
+                visibleFormGenres.map((genre) => {
+                  const gKey = normalizeTaxonomyKey(genre);
+                  const selected = selectedGenres.some(
+                    (sg) => normalizeTaxonomyKey(sg) === gKey,
+                  );
+                  const label = getGenreLabel(genre);
+                  return (
+                    <button
+                      key={genre}
+                      type="button"
+                      onClick={() => toggleGenre(genre)}
+                      title={label !== genre ? genre : undefined}
+                      className={`px-3 py-1 rounded-xl text-xs font-medium transition-all ${
+                        selected
+                          ? 'bg-indigo-600 text-white shadow-sm border border-indigo-400'
+                          : 'bg-vault-900 text-slate-400 hover:text-white border border-white/10'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })
+              )}
+
+              {!genreSearch.trim() && rareCategoryGenres.length > 0 && !hasSelectedRareGenre && (
+                <button
+                  type="button"
+                  onClick={() => setShowRareGenres((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-mono text-indigo-300 bg-vault-900 hover:bg-vault-800 border border-indigo-500/30 transition-colors"
+                >
+                  {showRareGenres
+                    ? t(lang, 'hideRareBtn')
+                    : `+${rareCategoryGenres.length} ${t(lang, 'rareGenresToggle')}`}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1243,37 +1361,56 @@ export function MediaFormModal({
 
             {tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {tags.map((tg) => (
-                  <span
-                    key={tg}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
-                  >
-                    #{tg}
-                    <button
-                      type="button"
-                      onClick={() => removeTag(tg)}
-                      className="hover:text-white ml-0.5"
-                      aria-label={`Remove tag ${tg}`}
+                {tags.map((tg) => {
+                  const display = getTagLabel(tg);
+                  return (
+                    <span
+                      key={tg}
+                      title={display !== tg ? tg : undefined}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                     >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
+                      #{display}
+                      <button
+                        type="button"
+                        onClick={() => removeTag(tg)}
+                        className="hover:text-white ml-0.5"
+                        aria-label={`Remove tag ${tg}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
             )}
 
             {suggestedTags.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {suggestedTags.map((tg) => (
+                {(showAllSuggestedTags ? suggestedTags : suggestedTags.slice(0, 8)).map((tg) => {
+                  const display = getTagLabel(tg);
+                  return (
+                    <button
+                      key={`suggest-${tg}`}
+                      type="button"
+                      title={display !== tg ? tg : undefined}
+                      onClick={() => addTag(tg)}
+                      className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-950 text-slate-400 hover:text-cyan-300 border border-white/10 transition-colors"
+                    >
+                      + #{display}
+                    </button>
+                  );
+                })}
+                {suggestedTags.length > 8 && (
                   <button
-                    key={`suggest-${tg}`}
                     type="button"
-                    onClick={() => addTag(tg)}
-                    className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-950 text-slate-400 hover:text-cyan-300 border border-white/10 transition-colors"
+                    onClick={() => setShowAllSuggestedTags((prev) => !prev)}
+                    className="px-2 py-0.5 rounded-full text-[11px] font-mono text-cyan-300 bg-vault-950 hover:bg-vault-800 border border-cyan-500/25 transition-colors"
                   >
-                    + #{tg}
+                    {showAllSuggestedTags
+                      ? t(lang, 'collapseGenresBtn')
+                      : `+${suggestedTags.length - 8} ${t(lang, 'moreTagsBtn')}`}
                   </button>
-                ))}
+                )}
               </div>
             )}
 

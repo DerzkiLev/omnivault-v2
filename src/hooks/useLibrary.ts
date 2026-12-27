@@ -6,6 +6,7 @@ import { buildLibraryPayload, parseLibraryPayload } from '@/utils/normalizeLibra
 const STORAGE_LIBRARY_KEY = 'omnivault_v2_library';
 const STORAGE_DIRTY_KEY = 'omnivault_v2_dirty';
 const STORAGE_LAST_MOD_KEY = 'omnivault_v2_last_modified';
+const STORAGE_TAXONOMY_CLEANED_KEY = 'omnivault_v2_taxonomy_cleaned_v1';
 
 function getFallbackKey(item: MediaItem): string {
   return `${item.category}:${item.title.toLowerCase().trim()}:${item.year ?? ''}`;
@@ -61,6 +62,17 @@ export function useLibrary(onStorageError?: () => void) {
       setLastModified(localData.lastModified);
       setHasLocalEdits(true);
       setLoading(false);
+
+      // One-time safe cleanup persistence for existing localStorage libraries
+      try {
+        if (localStorage.getItem(STORAGE_TAXONOMY_CLEANED_KEY) !== 'true') {
+          const payload = buildLibraryPayload(localData.items, localData.lastModified);
+          localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(payload));
+          localStorage.setItem(STORAGE_TAXONOMY_CLEANED_KEY, 'true');
+        }
+      } catch {
+        // Ignore storage errors
+      }
 
       // Fetch base count silently in background if possible
       fetchLibraryData()

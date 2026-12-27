@@ -1,4 +1,5 @@
 import type { Language, MediaCategory, MediaSubType } from '@/types/media';
+import { cleanGenres } from '@/utils/genreUtils';
 import { extractSteamAppId, getSteamCoverUrl } from '@/utils/mediaHelpers';
 
 export const TMDB_KEY_STORAGE = 'omnivault_v2_tmdb_key';
@@ -190,13 +191,6 @@ function cleanSearchTitle(title: string): string {
   return title.replace(/\(\d{4}(?:\s*[-–—]\s*(?:\d{4}|\.\.\.)?)?\)/g, '').trim();
 }
 
-function normalizeGenreName(name: string): string {
-  const lower = name.trim().toLowerCase();
-  if (lower === 'science fiction' || lower === 'sci-fi & fantasy') return 'Sci-Fi';
-  if (lower === 'action & adventure') return 'Action-Adventure';
-  return name.trim();
-}
-
 function normalizeComparable(str: string): string {
   return str
     .toLowerCase()
@@ -358,7 +352,7 @@ async function searchAniList(title: string, year: number | null): Promise<Enrich
         seasons: 1,
         episodes: node.episodes ?? undefined,
         subType: node.format === 'MOVIE' ? 'animated' : 'live',
-        genres: (node.genres ?? []).map(normalizeGenreName).filter(Boolean).slice(0, 6),
+        genres: cleanGenres(node.genres ?? []).slice(0, 6),
         authorityRating: scoreOutOf10,
         authoritySource: scoreOutOf10 ? 'AniList' : undefined,
         studio: studioName || undefined,
@@ -443,10 +437,7 @@ async function searchJikan(title: string, year: number | null): Promise<EnrichSe
         seasons: 1,
         episodes: item.episodes ?? undefined,
         subType: item.type === 'Movie' ? 'animated' : 'live',
-        genres: (item.genres ?? [])
-          .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
-          .filter(Boolean)
-          .slice(0, 6),
+        genres: cleanGenres((item.genres ?? []).map((g) => g.name || '')).slice(0, 6),
         authorityRating: scoreOutOf10,
         authoritySource: scoreOutOf10 ? 'MyAnimeList' : undefined,
         studio: studioName || undefined,
@@ -734,9 +725,7 @@ function mapOpenLibraryDocToEntry(
     popularityCount: doc.edition_count ?? 1,
   });
 
-  const genres = (doc.subject ?? [])
-    .filter((s) => s.length > 2 && s.length <= 24 && !s.includes(':'))
-    .slice(0, 4);
+  const genres = cleanGenres(doc.subject ?? []).slice(0, 5);
   const posterLarge = doc.cover_i
     ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
     : undefined;
@@ -810,16 +799,13 @@ function mapGoogleBookToEntry(
     popularityCount: info.ratingsCount ?? 1,
   });
 
-  const genreSet = new Set<string>();
+  const rawCategories: string[] = [];
   for (const cat of info.categories ?? []) {
     for (const part of cat.split('/')) {
-      const clean = part.trim();
-      if (clean) genreSet.add(clean);
-      if (genreSet.size >= 4) break;
+      rawCategories.push(part);
     }
-    if (genreSet.size >= 4) break;
   }
-  const genres = Array.from(genreSet);
+  const genres = cleanGenres(rawCategories).slice(0, 5);
 
   const ratingNum = info.averageRating
     ? Number((info.averageRating * 2).toFixed(1))
@@ -1183,9 +1169,7 @@ async function resolveTmdbCandidate(
     const dateStr = detail.release_date || detail.first_air_date || '';
     const parsedYear = dateStr ? parseInt(dateStr.slice(0, 4), 10) : null;
 
-    const genres = (detail.genres ?? [])
-      .map((g) => normalizeGenreName(g.name))
-      .filter(Boolean);
+    const genres = cleanGenres((detail.genres ?? []).map((g) => g.name)).slice(0, 6);
     const isAnimated = (detail.genres ?? []).some((g) => g.name.toLowerCase() === 'animation');
 
     const directors =
@@ -1353,9 +1337,7 @@ async function searchGames(
       const popScore = Math.min(15, Math.log10((game.added ?? 1) + 1) * 3);
       const totalScore = tMatch.score + yearProximityScore(year, validYear) + popScore;
 
-      const genres = (game.genres ?? [])
-        .map((g) => (g.name ? normalizeGenreName(g.name) : ''))
-        .filter(Boolean);
+      const genres = cleanGenres((game.genres ?? []).map((g) => g.name || '')).slice(0, 6);
 
       const hasRawgBg = Boolean(game.background_image);
       const baseFields: EnrichedFields = {

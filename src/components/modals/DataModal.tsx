@@ -26,6 +26,9 @@ interface DataModalProps {
   items: MediaItem[];
   lastModified: number;
   hasLocalEdits: boolean;
+  autoTranslateLabels: boolean;
+  onToggleAutoTranslateLabels: (enabled: boolean) => void;
+  onClearTranslationCache: () => void;
   onClose: () => void;
   onImportJson: (incoming: MediaItem[], mode: 'merge' | 'replace') => void;
   onImportCsv: (
@@ -44,6 +47,9 @@ export function DataModal({
   items,
   lastModified,
   hasLocalEdits,
+  autoTranslateLabels,
+  onToggleAutoTranslateLabels,
+  onClearTranslationCache,
   onClose,
   onImportJson,
   onImportCsv,
@@ -344,6 +350,24 @@ export function DataModal({
                   </button>
                 </div>
               </div>
+            </div>
+            <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoTranslateLabels}
+                  onChange={(e) => onToggleAutoTranslateLabels(e.target.checked)}
+                  className="rounded border-white/20 bg-vault-950 text-indigo-500 focus:ring-0"
+                />
+                <span>{t(lang, 'autoTranslateTagsLabel')}</span>
+              </label>
+              <button
+                type="button"
+                onClick={onClearTranslationCache}
+                className="px-2.5 py-1 rounded-lg bg-vault-800 hover:bg-vault-700 text-[11px] text-slate-300 hover:text-white border border-white/10 transition-colors shrink-0"
+              >
+                {t(lang, 'clearTranslationCacheBtn')}
+              </button>
             </div>
           </div>
 

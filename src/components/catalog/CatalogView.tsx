@@ -14,6 +14,8 @@ interface CatalogViewProps {
   totalLibraryCount: number;
   activeCategory: ActiveTab;
   viewMode: ViewMode;
+  getGenreLabel: (genre: string) => string;
+  getTagLabel: (tag: string) => string;
   onChangeViewMode: (mode: ViewMode) => void;
   onSelectItem: (item: MediaItem) => void;
   onResetFilters: () => void;
@@ -25,6 +27,8 @@ export function CatalogView({
   totalLibraryCount,
   activeCategory,
   viewMode,
+  getGenreLabel,
+  getTagLabel,
   onChangeViewMode,
   onSelectItem,
   onResetFilters,
@@ -135,7 +139,14 @@ export function CatalogView({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {visibleItems.map((item) => (
-            <MediaCard key={item.id} item={item} lang={lang} onSelect={onSelectItem} />
+            <MediaCard
+              key={item.id}
+              item={item}
+              lang={lang}
+              getGenreLabel={getGenreLabel}
+              getTagLabel={getTagLabel}
+              onSelect={onSelectItem}
+            />
           ))}
         </div>
       )}

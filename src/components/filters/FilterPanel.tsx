@@ -1,4 +1,4 @@
-import { useRef, useState, type WheelEvent } from 'react';
+import { useMemo, useRef, useState, type WheelEvent } from 'react';
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
@@ -12,9 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import type { SortDirection, SortField } from '@/hooks/useMediaFilters';
-import { t, translateGenre, translateStatus } from '@/i18n/translations';
+import { t, translateStatus } from '@/i18n/translations';
 import type { ActiveTab, Language, MediaStatus, MediaSubType } from '@/types/media';
+import { matchesBilingualLabel, normalizeTaxonomyKey } from '@/utils/genreUtils';
 import type { YearEra } from '@/utils/mediaHelpers';
+
+const COLLAPSED_TAGS_LIMIT = 8;
 
 interface FilterPanelProps {
   lang: Language;
@@ -28,8 +31,11 @@ interface FilterPanelProps {
   person: string;
   sortField: SortField;
   sortDirection: SortDirection;
-  availableGenres: string[];
+  coreGenres: string[];
+  rareGenres: string[];
   availableTags: string[];
+  getGenreLabel: (genre: string) => string;
+  getTagLabel: (tag: string) => string;
   hasActiveFilters: boolean;
   onSearchChange: (val: string) => void;
   onStatusChange: (val: 'All' | MediaStatus) => void;
@@ -55,8 +61,11 @@ export function FilterPanel({
   person,
   sortField,
   sortDirection,
-  availableGenres,
+  coreGenres,
+  rareGenres,
   availableTags,
+  getGenreLabel,
+  getTagLabel,
   hasActiveFilters,
   onSearchChange,
   onStatusChange,
@@ -70,7 +79,57 @@ export function FilterPanel({
   onResetAll,
 }: FilterPanelProps) {
   const [genresWrapped, setGenresWrapped] = useState(false);
+  const [showRareGenres, setShowRareGenres] = useState(false);
+  const [genreSearch, setGenreSearch] = useState('');
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [tagSearch, setTagSearch] = useState('');
   const genreBarRef = useRef<HTMLDivElement>(null);
+
+  const selectedGenreKey = genre !== 'All' ? normalizeTaxonomyKey(genre) : '';
+  const selectedTagKey = tag !== 'All' ? normalizeTaxonomyKey(tag) : '';
+
+  const visibleGenres = useMemo(() => {
+    const q = genreSearch.trim();
+    if (q) {
+      return [...coreGenres, ...rareGenres].filter((g) =>
+        matchesBilingualLabel(g, getGenreLabel(g), q),
+      );
+    }
+
+    if (showRareGenres) {
+      return [...coreGenres, ...rareGenres];
+    }
+
+    const activeRare =
+      selectedGenreKey &&
+      rareGenres.find((g) => normalizeTaxonomyKey(g) === selectedGenreKey);
+    return activeRare ? [...coreGenres, activeRare] : coreGenres;
+  }, [coreGenres, rareGenres, showRareGenres, genreSearch, selectedGenreKey, getGenreLabel]);
+
+  const visibleTags = useMemo(() => {
+    const q = tagSearch.trim();
+    if (q) {
+      return availableTags.filter((tg) =>
+        matchesBilingualLabel(tg, getTagLabel(tg), q),
+      );
+    }
+
+    if (tagsExpanded || availableTags.length <= COLLAPSED_TAGS_LIMIT) {
+      return availableTags;
+    }
+
+    const slice = availableTags.slice(0, COLLAPSED_TAGS_LIMIT);
+    if (selectedTagKey && !slice.some((tg) => normalizeTaxonomyKey(tg) === selectedTagKey)) {
+      const active = availableTags.find((tg) => normalizeTaxonomyKey(tg) === selectedTagKey);
+      if (active) return [...slice, active];
+    }
+    return slice;
+  }, [availableTags, tagsExpanded, tagSearch, selectedTagKey, getTagLabel]);
+
+  const hiddenRareCount = rareGenres.length;
+  const hiddenTagsCount = Math.max(0, availableTags.length - COLLAPSED_TAGS_LIMIT);
+  const showGenreSearchInput = genresWrapped || showRareGenres || coreGenres.length + rareGenres.length > 14;
+  const showTagSearchInput = tagsExpanded || availableTags.length > COLLAPSED_TAGS_LIMIT;
 
   const scrollGenres = (delta: number) => {
     genreBarRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
@@ -197,6 +256,31 @@ export function FilterPanel({
 
       {/* Category-Specific Genre Bar */}
       <div className="pt-3 border-t border-white/5 flex flex-col gap-2.5">
+        {showGenreSearchInput && (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="relative flex items-center w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={genreSearch}
+                onChange={(e) => setGenreSearch(e.target.value)}
+                placeholder={t(lang, 'searchGenresPlaceholder')}
+                className="w-full pl-8 pr-7 py-1.5 bg-vault-950/80 border border-white/10 focus:border-indigo-500 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
+              />
+              {genreSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGenreSearch('')}
+                  className="absolute right-2 text-slate-400 hover:text-white"
+                  aria-label="Clear genre search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           {!genresWrapped && (
             <button
@@ -216,24 +300,56 @@ export function FilterPanel({
               genresWrapped ? 'flex-wrap' : 'overflow-x-auto no-scrollbar scroll-smooth'
             }`}
           >
-            {['All', ...availableGenres].map((g) => {
-              const isActive = genre === g;
-              const label = g === 'All' ? t(lang, 'allGenres') : translateGenre(g, lang);
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => onGenreChange(g)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
-                    isActive
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-vault-950/90 text-slate-400 hover:text-white border border-white/5'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+            {!genreSearch.trim() && (
+              <button
+                type="button"
+                onClick={() => onGenreChange('All')}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
+                  genre === 'All'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-vault-950/90 text-slate-400 hover:text-white border border-white/5'
+                }`}
+              >
+                {t(lang, 'allGenres')}
+              </button>
+            )}
+
+            {visibleGenres.length === 0 ? (
+              <span className="text-xs text-slate-500 px-2">{t(lang, 'noMatchingGenres')}</span>
+            ) : (
+              visibleGenres.map((g) => {
+                const isActive =
+                  selectedGenreKey !== '' && normalizeTaxonomyKey(g) === selectedGenreKey;
+                const label = getGenreLabel(g);
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => onGenreChange(g)}
+                    title={label !== g ? g : undefined}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
+                      isActive
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'bg-vault-950/90 text-slate-400 hover:text-white border border-white/5'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })
+            )}
+
+            {!genreSearch.trim() && hiddenRareCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowRareGenres((prev) => !prev)}
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-mono whitespace-nowrap shrink-0 bg-vault-900/90 hover:bg-vault-800 text-indigo-300 border border-indigo-500/25 transition-colors"
+              >
+                {showRareGenres
+                  ? t(lang, 'hideRareBtn')
+                  : `+${hiddenRareCount} ${t(lang, 'rareGenresToggle')}`}
+              </button>
+            )}
           </div>
 
           {!genresWrapped && (
@@ -263,29 +379,84 @@ export function FilterPanel({
           </button>
         </div>
 
-        {/* Free-form Personal Tags Filter Row (shown when tags exist) */}
+        {/* Free-form Personal Tags Filter Row */}
         {availableTags.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            <span className="text-[11px] font-mono text-cyan-400/80 uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
-              <Hash className="w-3 h-3" />
-            </span>
-            {['All', ...availableTags].map((tg) => {
-              const isActive = tag === tg;
-              return (
+          <div className="space-y-2 pt-1 border-t border-white/5">
+            {showTagSearchInput && (
+              <div className="relative flex items-center w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-cyan-500/70 absolute left-2.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={tagSearch}
+                  onChange={(e) => setTagSearch(e.target.value)}
+                  placeholder={t(lang, 'searchTagsPlaceholder')}
+                  className="w-full pl-8 pr-7 py-1 bg-vault-950/80 border border-cyan-500/20 focus:border-cyan-500 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
+                />
+                {tagSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTagSearch('')}
+                    className="absolute right-2 text-slate-400 hover:text-white"
+                    aria-label="Clear tag search"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5 flex-wrap py-0.5">
+              <span className="text-[11px] font-mono text-cyan-400/80 uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
+                <Hash className="w-3 h-3" />
+              </span>
+
+              {!tagSearch.trim() && (
                 <button
-                  key={tg}
                   type="button"
-                  onClick={() => onTagChange(tg)}
+                  onClick={() => onTagChange('All')}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-all ${
-                    isActive
+                    tag === 'All'
                       ? 'bg-cyan-600 text-white shadow-sm'
                       : 'bg-vault-950/70 text-cyan-200/75 hover:text-white border border-cyan-500/20'
                   }`}
                 >
-                  {tg === 'All' ? t(lang, 'allTags') : `#${tg}`}
+                  {t(lang, 'allTags')}
                 </button>
-              );
-            })}
+              )}
+
+              {visibleTags.map((tg) => {
+                const isActive =
+                  selectedTagKey !== '' && normalizeTaxonomyKey(tg) === selectedTagKey;
+                const display = getTagLabel(tg);
+                return (
+                  <button
+                    key={tg}
+                    type="button"
+                    onClick={() => onTagChange(tg)}
+                    title={display !== tg ? tg : undefined}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-all ${
+                      isActive
+                        ? 'bg-cyan-600 text-white shadow-sm'
+                        : 'bg-vault-950/70 text-cyan-200/75 hover:text-white border border-cyan-500/20'
+                    }`}
+                  >
+                    #{display}
+                  </button>
+                );
+              })}
+
+              {!tagSearch.trim() && hiddenTagsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTagsExpanded((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-mono text-cyan-300 bg-vault-900/90 hover:bg-vault-800 border border-cyan-500/25 transition-colors"
+                >
+                  {tagsExpanded
+                    ? t(lang, 'collapseGenresBtn')
+                    : `+${hiddenTagsCount} ${t(lang, 'moreTagsBtn')}`}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -313,7 +484,7 @@ export function FilterPanel({
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
                 <Hash className="w-3.5 h-3.5" />
                 <span>
-                  {t(lang, 'filteredByTag')}: #{tag}
+                  {t(lang, 'filteredByTag')}: #{getTagLabel(tag)}
                 </span>
                 <button
                   type="button"

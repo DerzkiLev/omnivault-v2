@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { CategoryBadge, PlatformBadge, StatusBadge } from '@/components/common/Badges';
 import { PosterImage } from '@/components/common/PosterImage';
-import { t, translateGenre } from '@/i18n/translations';
+import { t } from '@/i18n/translations';
 import type { Language, MediaItem } from '@/types/media';
 import {
   extractYouTubeId,
@@ -35,6 +35,8 @@ import {
 interface DetailModalProps {
   item: MediaItem;
   lang: Language;
+  getGenreLabel: (genre: string) => string;
+  getTagLabel: (tag: string) => string;
   onClose: () => void;
   onEdit: (item: MediaItem) => void;
   onDelete: (id: string) => void;
@@ -46,6 +48,8 @@ interface DetailModalProps {
 export function DetailModal({
   item,
   lang,
+  getGenreLabel,
+  getTagLabel,
   onClose,
   onEdit,
   onDelete,
@@ -185,33 +189,41 @@ export function DetailModal({
                 {/* Clickable Genres & Tags */}
                 {(item.genres.length > 0 || item.tags.length > 0) && (
                   <div className="flex flex-wrap gap-1.5 mt-3">
-                    {item.genres.map((genre) => (
-                      <button
-                        key={genre}
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onFilterByGenre(genre);
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-vault-800 hover:bg-indigo-600/30 text-slate-200 border border-white/10 transition-colors"
-                      >
-                        {translateGenre(genre, lang)}
-                      </button>
-                    ))}
-                    {item.tags.map((tg) => (
-                      <button
-                        key={`tag-${tg}`}
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onFilterByTag(tg);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors"
-                      >
-                        <Hash className="w-3 h-3" />
-                        <span>{tg}</span>
-                      </button>
-                    ))}
+                    {item.genres.map((genre) => {
+                      const label = getGenreLabel(genre);
+                      return (
+                        <button
+                          key={genre}
+                          type="button"
+                          title={label !== genre ? genre : undefined}
+                          onClick={() => {
+                            onClose();
+                            onFilterByGenre(genre);
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-vault-800 hover:bg-indigo-600/30 text-slate-200 border border-white/10 transition-colors"
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                    {item.tags.map((tg) => {
+                      const display = getTagLabel(tg);
+                      return (
+                        <button
+                          key={`tag-${tg}`}
+                          type="button"
+                          title={display !== tg ? tg : undefined}
+                          onClick={() => {
+                            onClose();
+                            onFilterByTag(tg);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors"
+                        >
+                          <Hash className="w-3 h-3" />
+                          <span>{display}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -1,7 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
-import { CATEGORY_GENRES, GENRE_TRANSLATIONS } from '@/config/mediaConfig';
+import { CATEGORY_GENRES } from '@/config/mediaConfig';
 import { useDebounce } from '@/hooks/useDebounce';
-import type { ActiveTab, Language, MediaCategory, MediaItem, MediaStatus, MediaSubType } from '@/types/media';
+import type {
+  ActiveTab,
+  Language,
+  MediaCategory,
+  MediaItem,
+  MediaStatus,
+  MediaSubType,
+} from '@/types/media';
+import {
+  lookupGenreTranslation,
+  lookupTagTranslation,
+  normalizeTaxonomyKey,
+} from '@/utils/genreUtils';
 import {
   getDisplayTitle,
   getNormalizedAuthScore,
@@ -13,7 +25,16 @@ export type ViewMode = 'grid' | 'compact';
 export type SortField = 'myRating' | 'authorityRating' | 'year' | 'title';
 export type SortDirection = 'asc' | 'desc';
 
-export function useMediaFilters(items: MediaItem[], lang: Language) {
+export interface MediaFilterLabelHelpers {
+  getGenreLabel?: (genre: string) => string;
+  getTagLabel?: (tag: string) => string;
+}
+
+export function useMediaFilters(
+  items: MediaItem[],
+  lang: Language,
+  labelHelpers?: MediaFilterLabelHelpers,
+) {
   const [activeCategory, setActiveCategoryState] = useState<ActiveTab>('all');
   const [leaderboardScope, setLeaderboardScopeState] = useState<'all' | MediaCategory>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -28,6 +49,15 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
   const debouncedSearch = useDebounce(searchInput, 200);
+
+  const getGenreLabel = useCallback(
+    (g: string) => labelHelpers?.getGenreLabel?.(g) ?? lookupGenreTranslation(g, lang) ?? g,
+    [labelHelpers, lang],
+  );
+  const getTagLabel = useCallback(
+    (tg: string) => labelHelpers?.getTagLabel?.(tg) ?? lookupTagTranslation(tg, lang) ?? tg,
+    [labelHelpers, lang],
+  );
 
   const categoryCounts = useMemo(() => {
     const counts: Record<'all' | MediaCategory, number> = {
@@ -47,43 +77,75 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
   const contextCategory: 'all' | MediaCategory =
     activeCategory === 'leaderboard' ? leaderboardScope : activeCategory;
 
-  const genresByCategory = useMemo(() => {
-    const map: Record<MediaCategory, Set<string>> = {
-      movie: new Set(CATEGORY_GENRES.movie),
-      series: new Set(CATEGORY_GENRES.series),
-      anime: new Set(CATEGORY_GENRES.anime),
-      game: new Set(CATEGORY_GENRES.game),
-      book: new Set(CATEGORY_GENRES.book),
-    };
-    for (const item of items) {
-      const target = map[item.category];
-      for (const g of item.genres) {
-        target.add(g);
+  const { coreGenres, rareGenres, allContextGenreKeys } = useMemo(() => {
+    const coreList: string[] = [];
+    const coreKeys = new Set<string>();
+
+    const sourceCore =
+      contextCategory === 'all'
+        ? Object.values(CATEGORY_GENRES).flat()
+        : CATEGORY_GENRES[contextCategory];
+
+    for (const g of sourceCore) {
+      const k = normalizeTaxonomyKey(g);
+      if (k && !coreKeys.has(k)) {
+        coreKeys.add(k);
+        coreList.push(g);
       }
     }
-    return map;
-  }, [items]);
 
-  const availableGenres = useMemo(() => {
-    if (contextCategory !== 'all') {
-      return Array.from(genresByCategory[contextCategory]);
+    const extraFreq = new Map<string, { label: string; count: number }>();
+    for (const item of items) {
+      if (contextCategory !== 'all' && item.category !== contextCategory) continue;
+      for (const g of item.genres) {
+        const k = normalizeTaxonomyKey(g);
+        if (!k || coreKeys.has(k)) continue;
+        const existing = extraFreq.get(k);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          extraFreq.set(k, { label: g, count: 1 });
+        }
+      }
     }
-    const union = new Set<string>();
-    Object.values(genresByCategory).forEach((set) => {
-      set.forEach((g) => union.add(g));
-    });
-    return Array.from(union);
-  }, [contextCategory, genresByCategory]);
+
+    const sortedRare = Array.from(extraFreq.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .map((entry) => entry.label);
+
+    const allKeys = new Set<string>(coreKeys);
+    extraFreq.forEach((_v, k) => allKeys.add(k));
+
+    return {
+      coreGenres: coreList,
+      rareGenres: sortedRare,
+      allContextGenreKeys: allKeys,
+    };
+  }, [items, contextCategory]);
+
+  const availableGenres = useMemo(
+    () => [...coreGenres, ...rareGenres],
+    [coreGenres, rareGenres],
+  );
 
   const availableTags = useMemo(() => {
-    const tagSet = new Set<string>();
+    const tagFreq = new Map<string, { label: string; count: number }>();
     for (const item of items) {
       if (contextCategory !== 'all' && item.category !== contextCategory) continue;
       for (const tg of item.tags) {
-        tagSet.add(tg);
+        const k = normalizeTaxonomyKey(tg);
+        if (!k) continue;
+        const existing = tagFreq.get(k);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          tagFreq.set(k, { label: tg, count: 1 });
+        }
       }
     }
-    return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+    return Array.from(tagFreq.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .map((entry) => entry.label);
   }, [items, contextCategory]);
 
   const scopedStats = useMemo(() => {
@@ -106,22 +168,37 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
       setActiveCategoryState(cat);
       const nextContext = cat === 'leaderboard' ? leaderboardScope : cat;
       if (nextContext !== 'all') {
-        const nextSet = genresByCategory[nextContext];
-        setGenre((prev) => (prev !== 'All' && !nextSet.has(prev) ? 'All' : prev));
+        setGenre((prev) => {
+          if (prev === 'All') return prev;
+          const prevKey = normalizeTaxonomyKey(prev);
+          const hasCore = CATEGORY_GENRES[nextContext].some(
+            (g) => normalizeTaxonomyKey(g) === prevKey,
+          );
+          if (hasCore) return prev;
+          const hasInItems = items.some(
+            (i) =>
+              i.category === nextContext &&
+              i.genres.some((g) => normalizeTaxonomyKey(g) === prevKey),
+          );
+          return hasInItems ? prev : 'All';
+        });
       }
     },
-    [genresByCategory, leaderboardScope],
+    [items, leaderboardScope],
   );
 
   const setLeaderboardScope = useCallback(
     (scope: 'all' | MediaCategory) => {
       setLeaderboardScopeState(scope);
       if (scope !== 'all') {
-        const nextSet = genresByCategory[scope];
-        setGenre((prev) => (prev !== 'All' && !nextSet.has(prev) ? 'All' : prev));
+        setGenre((prev) => {
+          if (prev === 'All') return prev;
+          const prevKey = normalizeTaxonomyKey(prev);
+          return allContextGenreKeys.has(prevKey) ? prev : 'All';
+        });
       }
     },
-    [genresByCategory],
+    [allContextGenreKeys],
   );
 
   const setSortField = useCallback((field: SortField) => {
@@ -161,6 +238,8 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
   const filteredItems = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase();
     const personQuery = person.trim().toLowerCase();
+    const selectedGenreKey = genre !== 'All' ? normalizeTaxonomyKey(genre) : '';
+    const selectedTagKey = tag !== 'All' ? normalizeTaxonomyKey(tag) : '';
 
     const filtered = items.filter((item) => {
       if (activeCategory === 'leaderboard') {
@@ -171,8 +250,18 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
 
       if (status !== 'All' && item.status !== status) return false;
       if (subType !== 'All' && item.subType !== subType) return false;
-      if (genre !== 'All' && !item.genres.includes(genre)) return false;
-      if (tag !== 'All' && !item.tags.includes(tag)) return false;
+      if (
+        selectedGenreKey &&
+        !item.genres.some((g) => normalizeTaxonomyKey(g) === selectedGenreKey)
+      ) {
+        return false;
+      }
+      if (
+        selectedTagKey &&
+        !item.tags.some((tg) => normalizeTaxonomyKey(tg) === selectedTagKey)
+      ) {
+        return false;
+      }
       if (!matchesYearEra(item.year, year)) return false;
 
       if (personQuery) {
@@ -190,7 +279,13 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
       }
 
       if (query) {
-        const ruGenres = item.genres.map((g) => GENRE_TRANSLATIONS[g] || '');
+        const translatedGenres = item.genres.map((g) => getGenreLabel(g));
+        const ruGenres = item.genres.map((g) => lookupGenreTranslation(g, 'ru') || '');
+        const enGenres = item.genres.map((g) => lookupGenreTranslation(g, 'en') || '');
+        const translatedTags = item.tags.map((tg) => getTagLabel(tg));
+        const ruTags = item.tags.map((tg) => lookupTagTranslation(tg, 'ru') || '');
+        const enTags = item.tags.map((tg) => lookupTagTranslation(tg, 'en') || '');
+
         const haystack = [
           item.title,
           item.titleRu,
@@ -204,8 +299,13 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
           item.author,
           item.authorRu,
           ...item.genres,
+          ...translatedGenres,
           ...ruGenres,
+          ...enGenres,
           ...item.tags,
+          ...translatedTags,
+          ...ruTags,
+          ...enTags,
           item.year ? String(item.year) : '',
         ]
           .join(' ')
@@ -249,6 +349,8 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
     sortField,
     sortDirection,
     lang,
+    getGenreLabel,
+    getTagLabel,
   ]);
 
   return {
@@ -266,6 +368,8 @@ export function useMediaFilters(items: MediaItem[], lang: Language) {
     sortField,
     sortDirection,
     categoryCounts,
+    coreGenres,
+    rareGenres,
     availableGenres,
     availableTags,
     scopedStats,

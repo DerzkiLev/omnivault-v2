@@ -1,4 +1,5 @@
 import { AUTHORITY_SOURCES_BY_CAT, MEDIA_CATEGORIES } from '@/config/mediaConfig';
+import { cleanGenres, cleanTags } from '@/utils/genreUtils';
 import type {
   LibraryPayload,
   MediaCategory,
@@ -103,8 +104,8 @@ export function normalizeMediaItem(
     duration: category === 'movie' ? toNullableInt(raw.duration) : null,
     seasons: category === 'series' || category === 'anime' ? toNullableInt(raw.seasons) : null,
     episodes: category === 'series' || category === 'anime' ? toNullableInt(raw.episodes) : null,
-    genres: toStringList(raw.genres),
-    tags: toStringList(raw.tags),
+    genres: cleanGenres(raw.genres),
+    tags: cleanTags(raw.tags),
     status: normalizeStatus(raw.status),
     myRating: toRating(raw.myRating, 10),
     authorityRating: toRating(raw.authorityRating, 100),

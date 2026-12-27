@@ -10,6 +10,7 @@ import { StatsBar } from '@/components/layout/StatsBar';
 import { DataModal } from '@/components/modals/DataModal';
 import { DetailModal } from '@/components/modals/DetailModal';
 import { MediaFormModal } from '@/components/modals/MediaFormModal';
+import { useLabelTranslations } from '@/hooks/useLabelTranslations';
 import { useLibrary } from '@/hooks/useLibrary';
 import { useMediaFilters } from '@/hooks/useMediaFilters';
 import { useToasts } from '@/hooks/useToasts';
@@ -43,7 +44,11 @@ export default function App() {
     reloadBaseLibrary,
   } = useLibrary(handleStorageError);
 
-  const filters = useMediaFilters(items, lang);
+  const labelTranslations = useLabelTranslations(items, lang);
+  const filters = useMediaFilters(items, lang, {
+    getGenreLabel: labelTranslations.getGenreLabel,
+    getTagLabel: labelTranslations.getTagLabel,
+  });
 
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [formModalState, setFormModalState] = useState<{
@@ -189,8 +194,11 @@ export default function App() {
               person={filters.person}
               sortField={filters.sortField}
               sortDirection={filters.sortDirection}
-              availableGenres={filters.availableGenres}
+              coreGenres={filters.coreGenres}
+              rareGenres={filters.rareGenres}
               availableTags={filters.availableTags}
+              getGenreLabel={labelTranslations.getGenreLabel}
+              getTagLabel={labelTranslations.getTagLabel}
               hasActiveFilters={filters.hasActiveFilters}
               onSearchChange={filters.setSearchInput}
               onStatusChange={filters.setStatus}
@@ -218,6 +226,8 @@ export default function App() {
               totalLibraryCount={items.length}
               activeCategory={filters.activeCategory}
               viewMode={filters.viewMode}
+              getGenreLabel={labelTranslations.getGenreLabel}
+              getTagLabel={labelTranslations.getTagLabel}
               onChangeViewMode={filters.setViewMode}
               onSelectItem={(item) => setSelectedItemId(item.id)}
               onResetFilters={filters.resetAllFilters}
@@ -236,6 +246,8 @@ export default function App() {
         <DetailModal
           item={selectedItem}
           lang={lang}
+          getGenreLabel={labelTranslations.getGenreLabel}
+          getTagLabel={labelTranslations.getTagLabel}
           onClose={() => setSelectedItemId(null)}
           onEdit={(item) => {
             setSelectedItemId(null);
@@ -255,6 +267,8 @@ export default function App() {
           defaultCategory={filters.activeCategory}
           allKnownTags={allKnownTags}
           allItems={items}
+          getGenreLabel={labelTranslations.getGenreLabel}
+          getTagLabel={labelTranslations.getTagLabel}
           onClose={() => setFormModalState({ open: false, editItem: null })}
           onSave={handleSaveItem}
         />
@@ -266,6 +280,9 @@ export default function App() {
           items={items}
           lastModified={lastModified}
           hasLocalEdits={hasLocalEdits}
+          autoTranslateLabels={labelTranslations.autoTranslateEnabled}
+          onToggleAutoTranslateLabels={labelTranslations.setAutoTranslateEnabled}
+          onClearTranslationCache={labelTranslations.clearTranslationCache}
           onClose={() => setDataModalOpen(false)}
           onImportJson={handleImportJson}
           onImportCsv={handleImportCsv}

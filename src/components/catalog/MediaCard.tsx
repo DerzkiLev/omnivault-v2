@@ -2,7 +2,6 @@ import { memo } from 'react';
 import { Clock, Play, Star } from 'lucide-react';
 import { CategoryBadge, PlatformBadge, StatusBadge } from '@/components/common/Badges';
 import { PosterImage } from '@/components/common/PosterImage';
-import { translateGenre } from '@/i18n/translations';
 import type { Language, MediaItem } from '@/types/media';
 import {
   formatMovieDuration,
@@ -15,10 +14,18 @@ import {
 interface MediaCardProps {
   item: MediaItem;
   lang: Language;
+  getGenreLabel: (genre: string) => string;
+  getTagLabel: (tag: string) => string;
   onSelect: (item: MediaItem) => void;
 }
 
-export const MediaCard = memo(function MediaCard({ item, lang, onSelect }: MediaCardProps) {
+export const MediaCard = memo(function MediaCard({
+  item,
+  lang,
+  getGenreLabel,
+  getTagLabel,
+  onSelect,
+}: MediaCardProps) {
   const displayTitle = getDisplayTitle(item, lang);
   const secondaryTitle = getSecondaryTitle(item, lang);
   const creator = getCreatorSubtitle(item, lang);
@@ -117,27 +124,35 @@ export const MediaCard = memo(function MediaCard({ item, lang, onSelect }: Media
 
         {/* Genre & Tag Chips */}
         <div className="flex flex-wrap gap-1 pt-1">
-          {visibleGenres.map((genre) => (
-            <span
-              key={genre}
-              className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-vault-800/90 text-slate-300 border border-white/5"
-            >
-              {translateGenre(genre, lang)}
-            </span>
-          ))}
+          {visibleGenres.map((genre) => {
+            const label = getGenreLabel(genre);
+            return (
+              <span
+                key={genre}
+                title={label !== genre ? genre : undefined}
+                className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-vault-800/90 text-slate-300 border border-white/5"
+              >
+                {label}
+              </span>
+            );
+          })}
           {item.genres.length > 3 && (
             <span className="px-1.5 py-0.5 text-[10px] text-slate-400 font-mono">
               +{item.genres.length - 3}
             </span>
           )}
-          {visibleTags.map((tg) => (
-            <span
-              key={`tag-${tg}`}
-              className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/20"
-            >
-              #{tg}
-            </span>
-          ))}
+          {visibleTags.map((tg) => {
+            const display = getTagLabel(tg);
+            return (
+              <span
+                key={`tag-${tg}`}
+                title={display !== tg ? tg : undefined}
+                className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/20"
+              >
+                #{display}
+              </span>
+            );
+          })}
         </div>
       </div>
     </article>

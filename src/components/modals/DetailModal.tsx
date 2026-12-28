@@ -31,6 +31,7 @@ import {
   getSecondaryTitle,
   isDirectVideoUrl,
 } from '@/utils/mediaHelpers';
+import { normalizeRussianPersonList, normalizeRussianPersonNames } from '@/utils/personUtils';
 
 interface DetailModalProps {
   item: MediaItem;
@@ -66,14 +67,22 @@ export function DetailModal({
   const ytId = extractYouTubeId(item.trailerUrl);
   const directVideo = isDirectVideoUrl(item.trailerUrl);
 
-  const directorDisplay = lang === 'ru' && item.directorRu ? item.directorRu : item.director;
+  const directorDisplay =
+    lang === 'ru' && item.directorRu
+      ? normalizeRussianPersonNames(item.directorRu, item.director)
+      : item.director;
   const directorList = directorDisplay
     .split(',')
     .map((d) => d.trim())
     .filter(Boolean);
   const actorsList =
-    lang === 'ru' && item.actorsRu.length > 0 ? item.actorsRu : item.actors;
-  const authorDisplay = lang === 'ru' && item.authorRu ? item.authorRu : item.author;
+    lang === 'ru' && item.actorsRu.length > 0
+      ? normalizeRussianPersonList(item.actorsRu, item.actors)
+      : item.actors;
+  const authorDisplay =
+    lang === 'ru' && item.authorRu
+      ? normalizeRussianPersonNames(item.authorRu, item.author)
+      : item.author;
 
   const hasCreatorsBlock =
     ((item.category === 'movie' || item.category === 'series' || item.category === 'anime') &&
@@ -235,9 +244,15 @@ export function DetailModal({
                     <span className="text-[11px] uppercase tracking-wider text-amber-300/80 font-semibold block">
                       {t(lang, 'myScoreLabel')}
                     </span>
-                    <span className="font-mono font-extrabold text-2xl text-amber-300">
-                      {myScore}
-                      <span className="text-xs text-slate-400 font-normal">/10</span>
+                    <span className="inline-flex items-baseline gap-1 tabular-nums leading-none mt-0.5">
+                      <span className="font-mono font-extrabold text-2xl sm:text-[26px] tracking-tight text-amber-300">
+                        {myScore}
+                      </span>
+                      {item.myRating > 0 && (
+                        <span className="font-mono font-semibold text-sm sm:text-base text-amber-200/60">
+                          /10
+                        </span>
+                      )}
                     </span>
                   </div>
                   <Star className="w-7 h-7 text-amber-400 fill-amber-400/30" />
@@ -248,7 +263,7 @@ export function DetailModal({
                     <span className="text-[11px] uppercase tracking-wider text-cyan-300/80 font-semibold block">
                       {item.authoritySource || t(lang, 'criticScoreLabel')}
                     </span>
-                    <span className="font-mono font-extrabold text-2xl text-cyan-300">
+                    <span className="font-mono font-extrabold text-2xl text-cyan-300 tabular-nums leading-none mt-0.5 block">
                       {item.authorityRating > 0 ? item.authorityRating : '—'}
                     </span>
                   </div>
@@ -309,9 +324,7 @@ export function DetailModal({
                       {directorList.length > 0 && (
                         <div className="space-y-1">
                           <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                            {item.category === 'anime'
-                              ? t(lang, 'fieldAnimeDirector')
-                              : t(lang, 'fieldDirector')}
+                            {t(lang, 'detailDirector')}
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {directorList.map((d) => (
@@ -335,7 +348,7 @@ export function DetailModal({
                       {item.category === 'anime' && item.studio && (
                         <div className="space-y-1">
                           <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                            Studio
+                            {t(lang, 'detailStudio')}
                           </span>
                           <button
                             type="button"
@@ -355,8 +368,8 @@ export function DetailModal({
                         <div className="space-y-1">
                           <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
                             {item.category === 'anime'
-                              ? t(lang, 'fieldAnimeActors')
-                              : t(lang, 'fieldActors')}
+                              ? t(lang, 'detailAnimeActors')
+                              : t(lang, 'detailActors')}
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {actorsList.map((actor) => (
@@ -384,7 +397,7 @@ export function DetailModal({
                       {item.studio && (
                         <div className="space-y-1">
                           <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                            {t(lang, 'fieldStudio')}
+                            {t(lang, 'detailGameStudio')}
                           </span>
                           <button
                             type="button"
@@ -403,7 +416,7 @@ export function DetailModal({
                       {item.storeUrl && (
                         <div className="space-y-1">
                           <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                            {t(lang, 'fieldGamePlatform')}
+                            {t(lang, 'detailGameStore')}
                           </span>
                           <a
                             href={item.storeUrl}
@@ -426,7 +439,7 @@ export function DetailModal({
                   {item.category === 'book' && authorDisplay && (
                     <div className="space-y-1">
                       <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                        {t(lang, 'fieldAuthor')}
+                        {t(lang, 'detailAuthor')}
                       </span>
                       <button
                         type="button"
@@ -461,74 +474,78 @@ export function DetailModal({
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                    <MessageSquareHeart className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{t(lang, 'notesHeader')}</span>
-                  </h4>
-                  <p className="text-sm text-slate-200 leading-relaxed bg-amber-500/5 p-4 rounded-2xl border border-amber-500/20 whitespace-pre-line">
-                    {item.notes || '—'}
-                  </p>
-                </div>
+                {item.notes.trim() && (
+                  <div className="space-y-1.5">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                      <MessageSquareHeart className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{t(lang, 'notesHeader')}</span>
+                    </h4>
+                    <p className="text-sm text-slate-200 leading-relaxed bg-amber-500/5 p-4 rounded-2xl border border-amber-500/20 whitespace-pre-line">
+                      {item.notes}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
           {/* YouTube Trailer / Video Section */}
-          <div className="pt-4 border-t border-white/10 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                <Youtube className="w-4 h-4 text-rose-500" />
-                <span>{t(lang, 'trailerHeader')}</span>
-              </h4>
-              {item.trailerUrl && (
-                <a
-                  href={item.trailerUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition-colors"
-                >
-                  <span>{t(lang, 'watchOnYoutube')}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+          {item.category !== 'book' && (
+            <div className="pt-4 border-t border-white/10 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <Youtube className="w-4 h-4 text-rose-500" />
+                  <span>{t(lang, 'trailerHeader')}</span>
+                </h4>
+                {item.trailerUrl && (
+                  <a
+                    href={item.trailerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition-colors"
+                  >
+                    <span>{t(lang, 'watchOnYoutube')}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+
+              {ytId ? (
+                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10 shadow-lg">
+                  <iframe
+                    className="w-full h-full"
+                    src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0`}
+                    title={`${displayTitle} Trailer`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
+              ) : directVideo ? (
+                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10 shadow-lg">
+                  <video
+                    className="w-full h-full"
+                    controls
+                    preload="metadata"
+                    src={item.trailerUrl}
+                  />
+                </div>
+              ) : (
+                <div className="p-6 rounded-2xl bg-vault-900/60 border border-white/5 text-center space-y-3">
+                  <p className="text-xs text-slate-400">{t(lang, 'noTrailerMsg')}</p>
+                  <a
+                    href={item.trailerUrl || trailerFallbackSearch}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-semibold transition-colors"
+                  >
+                    <Youtube className="w-4 h-4 text-rose-400" />
+                    <span>{t(lang, 'searchTrailerYoutube')}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               )}
             </div>
-
-            {ytId ? (
-              <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10 shadow-lg">
-                <iframe
-                  className="w-full h-full"
-                  src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0`}
-                  title={`${displayTitle} Trailer`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                />
-              </div>
-            ) : directVideo ? (
-              <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10 shadow-lg">
-                <video
-                  className="w-full h-full"
-                  controls
-                  preload="metadata"
-                  src={item.trailerUrl}
-                />
-              </div>
-            ) : (
-              <div className="p-6 rounded-2xl bg-vault-900/60 border border-white/5 text-center space-y-3">
-                <p className="text-xs text-slate-400">{t(lang, 'noTrailerMsg')}</p>
-                <a
-                  href={item.trailerUrl || trailerFallbackSearch}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-xs font-semibold transition-colors"
-                >
-                  <Youtube className="w-4 h-4 text-rose-400" />
-                  <span>{t(lang, 'searchTrailerYoutube')}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
     </div>

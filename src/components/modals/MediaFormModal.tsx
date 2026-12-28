@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Award,
   BookOpen,
+  ChevronDown,
   Clapperboard,
   Clock,
   ExternalLink,
@@ -143,7 +144,7 @@ export function MediaFormModal({
   const [showRareGenres, setShowRareGenres] = useState(false);
   const [tags, setTags] = useState<string[]>(editItem?.tags ?? []);
   const [tagInput, setTagInput] = useState('');
-  const [showAllSuggestedTags, setShowAllSuggestedTags] = useState(false);
+  const [extraOpen, setExtraOpen] = useState(false);
 
   const [poster, setPoster] = useState(editItem?.poster ?? '');
   const [trailerUrl, setTrailerUrl] = useState(editItem?.trailerUrl ?? '');
@@ -612,7 +613,23 @@ export function MediaFormModal({
     onSave(nextItem, Boolean(editItem));
   };
 
-  const suggestedTags = allKnownTags.filter((tg) => !tags.includes(tg)).slice(0, 12);
+  const hasExtraContent =
+    tags.length > 0 ||
+    Boolean(description.trim()) ||
+    Boolean(notes.trim()) ||
+    (category !== 'book' && Boolean(trailerUrl.trim()));
+
+  const suggestedTags = useMemo(() => {
+    const q = tagInput.trim();
+    if (!q) return [];
+    const existingKeys = new Set(tags.map((tg) => normalizeTaxonomyKey(tg)));
+    return allKnownTags
+      .filter((tg) => {
+        if (existingKeys.has(normalizeTaxonomyKey(tg))) return false;
+        return matchesBilingualLabel(tg, getTagLabel(tg), q);
+      })
+      .slice(0, 6);
+  }, [allKnownTags, tags, tagInput, getTagLabel]);
 
   return (
     <div
@@ -851,7 +868,7 @@ export function MediaFormModal({
                     required
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Blade Runner 2049"
+                    placeholder={t(lang, 'placeholderTitleEn')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -863,7 +880,7 @@ export function MediaFormModal({
                     type="text"
                     value={titleRu}
                     onChange={(e) => setTitleRu(e.target.value)}
-                    placeholder="напр. Бегущий по лезвию 2049"
+                    placeholder={t(lang, 'placeholderTitleRu')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -879,7 +896,7 @@ export function MediaFormModal({
                     type="text"
                     value={titleRomaji}
                     onChange={(e) => setTitleRomaji(e.target.value)}
-                    placeholder="e.g. Koukaku Kidoutai"
+                    placeholder={t(lang, 'placeholderTitleRomaji')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -897,6 +914,7 @@ export function MediaFormModal({
                     max={2035}
                     value={year}
                     onChange={(e) => setYear(e.target.value)}
+                    placeholder={t(lang, 'placeholderYear')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white font-mono outline-none"
                   />
                 </div>
@@ -948,7 +966,7 @@ export function MediaFormModal({
                     max={1200}
                     value={duration}
                     onChange={(e) => setDuration(e.target.value)}
-                    placeholder="e.g. 164"
+                    placeholder={t(lang, 'placeholderDuration')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-indigo-500/30 focus:border-indigo-500 rounded-xl text-sm text-white font-mono outline-none"
                   />
                 </div>
@@ -967,7 +985,7 @@ export function MediaFormModal({
                       max={100}
                       value={seasons}
                       onChange={(e) => setSeasons(e.target.value)}
-                      placeholder="e.g. 2"
+                      placeholder={t(lang, 'placeholderSeasons')}
                       className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white font-mono outline-none"
                     />
                   </div>
@@ -982,7 +1000,7 @@ export function MediaFormModal({
                       max={5000}
                       value={episodes}
                       onChange={(e) => setEpisodes(e.target.value)}
-                      placeholder="e.g. 24"
+                      placeholder={t(lang, 'placeholderEpisodes')}
                       className="w-full px-3.5 py-2 bg-vault-950 border border-purple-500/30 focus:border-purple-500 rounded-xl text-sm text-white font-mono outline-none"
                     />
                   </div>
@@ -1019,7 +1037,7 @@ export function MediaFormModal({
                       type="text"
                       value={director}
                       onChange={(e) => setDirector(e.target.value)}
-                      placeholder="e.g. Denis Villeneuve"
+                      placeholder={t(lang, 'placeholderDirector')}
                       className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                     />
                   </div>
@@ -1031,7 +1049,7 @@ export function MediaFormModal({
                       type="text"
                       value={directorRu}
                       onChange={(e) => setDirectorRu(e.target.value)}
-                      placeholder="напр. Дени Вильнёв"
+                      placeholder={t(lang, 'placeholderDirectorRu')}
                       className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                     />
                   </div>
@@ -1040,12 +1058,14 @@ export function MediaFormModal({
                 {category === 'anime' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-slate-300 mb-1">Studio</label>
+                      <label className="block text-xs text-slate-300 mb-1">
+                        {t(lang, 'detailStudio')}
+                      </label>
                       <input
                         type="text"
                         value={studio}
                         onChange={(e) => setStudio(e.target.value)}
-                        placeholder="e.g. Production I.G"
+                        placeholder={t(lang, 'placeholderAnimeStudio')}
                         className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                       />
                     </div>
@@ -1057,7 +1077,7 @@ export function MediaFormModal({
                         type="text"
                         value={author}
                         onChange={(e) => setAuthor(e.target.value)}
-                        placeholder="Original creator / Mangaka"
+                        placeholder={t(lang, 'placeholderAnimeAuthor')}
                         className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                       />
                     </div>
@@ -1072,7 +1092,7 @@ export function MediaFormModal({
                     type="text"
                     value={actorsText}
                     onChange={(e) => setActorsText(e.target.value)}
-                    placeholder="e.g. Ryan Gosling, Harrison Ford"
+                    placeholder={t(lang, 'placeholderActors')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -1090,7 +1110,7 @@ export function MediaFormModal({
                       type="text"
                       value={studio}
                       onChange={(e) => setStudio(e.target.value)}
-                      placeholder="e.g. CD Projekt Red, FromSoftware"
+                      placeholder={t(lang, 'placeholderGameStudio')}
                       className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                     />
                   </div>
@@ -1142,7 +1162,7 @@ export function MediaFormModal({
                     type="text"
                     value={author}
                     onChange={(e) => setAuthor(e.target.value)}
-                    placeholder="e.g. Frank Herbert"
+                    placeholder={t(lang, 'placeholderAuthor')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -1154,7 +1174,7 @@ export function MediaFormModal({
                     type="text"
                     value={authorRu}
                     onChange={(e) => setAuthorRu(e.target.value)}
-                    placeholder="напр. Фрэнк Герберт"
+                    placeholder={t(lang, 'placeholderAuthorRu')}
                     className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
                   />
                 </div>
@@ -1327,150 +1347,176 @@ export function MediaFormModal({
             </div>
           </div>
 
-          {/* Personal Free-Form Tags */}
-          <div className="p-4 rounded-2xl bg-vault-900/70 border border-cyan-500/20 space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                <Hash className="w-3.5 h-3.5 text-cyan-400" />
-                <span>{t(lang, 'fieldTags')}</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ',') {
-                      e.preventDefault();
-                      addTag(tagInput);
-                    }
-                  }}
-                  placeholder={t(lang, 'customTagPlaceholder')}
-                  className="px-2.5 py-1 bg-vault-950 border border-cyan-500/30 rounded-lg text-xs text-white outline-none w-48 sm:w-56"
-                />
-                <button
-                  type="button"
-                  onClick={() => addTag(tagInput)}
-                  className="px-2.5 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-cyan-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{t(lang, 'addCustomGenreBtn')}</span>
-                </button>
-              </div>
-            </div>
+          {/* Poster URL (kept visible for live cover preview) */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+              {t(lang, 'fieldPosterUrl')}
+            </label>
+            <input
+              type="text"
+              value={poster}
+              onChange={(e) => setPoster(e.target.value)}
+              placeholder={t(lang, 'placeholderPosterUrl')}
+              className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+            />
+          </div>
 
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tg) => {
-                  const display = getTagLabel(tg);
-                  return (
-                    <span
-                      key={tg}
-                      title={display !== tg ? tg : undefined}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
-                    >
-                      #{display}
+          {/* Collapsible Additional Fields */}
+          <div className="rounded-2xl bg-vault-900/60 border border-white/10 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setExtraOpen((prev) => !prev)}
+              aria-expanded={extraOpen}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/5 transition-colors"
+            >
+              <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  {t(lang, 'extraSectionTitle')}
+                </span>
+                {hasExtraContent && (
+                  <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
+                )}
+                <span className="text-[11px] text-slate-400 truncate">
+                  {category === 'book'
+                    ? t(lang, 'extraSectionHintBook')
+                    : t(lang, 'extraSectionHint')}
+                </span>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${
+                  extraOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {extraOpen && (
+              <div className="px-4 pb-4 pt-3 border-t border-white/10 space-y-4">
+                {/* Personal Free-Form Tags */}
+                <div className="p-3.5 rounded-xl bg-vault-950/60 border border-cyan-500/20 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                      <Hash className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{t(lang, 'fieldTags')}</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={tagInput}
+                        onChange={(e) => setTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            addTag(tagInput);
+                          }
+                        }}
+                        placeholder={t(lang, 'customTagPlaceholder')}
+                        className="px-2.5 py-1 bg-vault-950 border border-cyan-500/30 rounded-lg text-xs text-white outline-none w-48 sm:w-56"
+                      />
                       <button
                         type="button"
-                        onClick={() => removeTag(tg)}
-                        className="hover:text-white ml-0.5"
-                        aria-label={`Remove tag ${tg}`}
+                        onClick={() => addTag(tagInput)}
+                        className="px-2.5 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500/40 text-cyan-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
                       >
-                        <X className="w-3 h-3" />
+                        <Plus className="w-3 h-3" />
+                        <span>{t(lang, 'addCustomGenreBtn')}</span>
                       </button>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
+                    </div>
+                  </div>
 
-            {suggestedTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {(showAllSuggestedTags ? suggestedTags : suggestedTags.slice(0, 8)).map((tg) => {
-                  const display = getTagLabel(tg);
-                  return (
-                    <button
-                      key={`suggest-${tg}`}
-                      type="button"
-                      title={display !== tg ? tg : undefined}
-                      onClick={() => addTag(tg)}
-                      className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-950 text-slate-400 hover:text-cyan-300 border border-white/10 transition-colors"
-                    >
-                      + #{display}
-                    </button>
-                  );
-                })}
-                {suggestedTags.length > 8 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllSuggestedTags((prev) => !prev)}
-                    className="px-2 py-0.5 rounded-full text-[11px] font-mono text-cyan-300 bg-vault-950 hover:bg-vault-800 border border-cyan-500/25 transition-colors"
-                  >
-                    {showAllSuggestedTags
-                      ? t(lang, 'collapseGenresBtn')
-                      : `+${suggestedTags.length - 8} ${t(lang, 'moreTagsBtn')}`}
-                  </button>
+                  {tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {tags.map((tg) => {
+                        const display = getTagLabel(tg);
+                        return (
+                          <span
+                            key={tg}
+                            title={display !== tg ? tg : undefined}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                          >
+                            #{display}
+                            <button
+                              type="button"
+                              onClick={() => removeTag(tg)}
+                              className="hover:text-white ml-0.5"
+                              aria-label={`Remove tag ${tg}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {suggestedTags.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {suggestedTags.map((tg) => {
+                        const display = getTagLabel(tg);
+                        return (
+                          <button
+                            key={`suggest-${tg}`}
+                            type="button"
+                            title={display !== tg ? tg : undefined}
+                            onClick={() => addTag(tg)}
+                            className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-900 text-slate-300 hover:text-cyan-300 border border-white/10 transition-colors"
+                          >
+                            + #{display}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-slate-400">{t(lang, 'tagsHint')}</p>
+                </div>
+
+                {/* YouTube Trailer URL (hidden for books) */}
+                {category !== 'book' && (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
+                      {t(lang, 'fieldTrailerUrl')}
+                    </label>
+                    <input
+                      type="url"
+                      value={trailerUrl}
+                      onChange={(e) => setTrailerUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=..."
+                      className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
+                    />
+                  </div>
                 )}
+
+                {/* Description & Notes */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>{t(lang, 'fieldDescription')}</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder={t(lang, 'placeholderDescription')}
+                      className="w-full px-3.5 py-2.5 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none resize-y"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1 flex items-center gap-1.5">
+                      <MessageSquareHeart className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{t(lang, 'fieldNotes')}</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={t(lang, 'placeholderNotes')}
+                      className="w-full px-3.5 py-2.5 bg-vault-950 border border-amber-500/20 focus:border-amber-500 rounded-xl text-sm text-white outline-none resize-y"
+                    />
+                  </div>
+                </div>
               </div>
             )}
-
-            <p className="text-[11px] text-slate-400">{t(lang, 'tagsHint')}</p>
-          </div>
-
-          {/* Poster & Trailer URLs */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                {t(lang, 'fieldPosterUrl')}
-              </label>
-              <input
-                type="text"
-                value={poster}
-                onChange={(e) => setPoster(e.target.value)}
-                placeholder="https://... or covers/poster.png"
-                className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                {t(lang, 'fieldTrailerUrl')}
-              </label>
-              <input
-                type="url"
-                value={trailerUrl}
-                onChange={(e) => setTrailerUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=..."
-                className="w-full px-3.5 py-2 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Description & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1 flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-indigo-400" />
-                <span>{t(lang, 'fieldDescription')}</span>
-              </label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-vault-950 border border-white/10 focus:border-indigo-500 rounded-xl text-sm text-white outline-none resize-y"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1 flex items-center gap-1.5">
-                <MessageSquareHeart className="w-3.5 h-3.5 text-amber-400" />
-                <span>{t(lang, 'fieldNotes')}</span>
-              </label>
-              <textarea
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-vault-950 border border-amber-500/20 focus:border-amber-500 rounded-xl text-sm text-white outline-none resize-y"
-              />
-            </div>
           </div>
 
           {/* Footer */}

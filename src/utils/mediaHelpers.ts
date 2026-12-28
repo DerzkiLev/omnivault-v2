@@ -1,5 +1,6 @@
 import { t } from '@/i18n/translations';
 import type { GamePlatform, Language, MediaCategory, MediaItem, MediaSubType } from '@/types/media';
+import { normalizeRussianPersonNames } from '@/utils/personUtils';
 
 export type YearEra = 'All' | '2020s' | '2010s' | '2000s' | '1990s' | 'classic';
 
@@ -25,14 +26,18 @@ export function getSecondaryTitle(item: MediaItem, lang: Language): string {
 
 export function getCreatorSubtitle(item: MediaItem, lang: Language): string {
   if (item.category === 'movie' || item.category === 'series' || item.category === 'anime') {
-    if (lang === 'ru' && item.directorRu) return item.directorRu;
+    if (lang === 'ru' && item.directorRu) {
+      return normalizeRussianPersonNames(item.directorRu, item.director);
+    }
     return item.director || item.studio || item.actors[0] || '—';
   }
   if (item.category === 'game') {
     return item.studio || '—';
   }
   if (item.category === 'book') {
-    if (lang === 'ru' && item.authorRu) return item.authorRu;
+    if (lang === 'ru' && item.authorRu) {
+      return normalizeRussianPersonNames(item.authorRu, item.author);
+    }
     return item.author || '—';
   }
   return '—';

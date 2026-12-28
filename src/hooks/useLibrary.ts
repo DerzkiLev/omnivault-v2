@@ -1,21 +1,65 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaCategory, MediaItem } from '@/types/media';
 import { fetchLibraryData } from '@/utils/libraryLoader';
 import { buildLibraryPayload, parseLibraryPayload } from '@/utils/normalizeLibrary';
 
+const DEFAULT_PROFILE_ID = 'default';
 const STORAGE_LIBRARY_KEY = 'omnivault_v2_library';
 const STORAGE_DIRTY_KEY = 'omnivault_v2_dirty';
 const STORAGE_LAST_MOD_KEY = 'omnivault_v2_last_modified';
-const STORAGE_TAXONOMY_CLEANED_KEY = 'omnivault_v2_taxonomy_cleaned_v1';
+const STORAGE_TAXONOMY_CLEANED_KEY = 'omnivault_v2_data_cleaned_v2';
+const STORAGE_PROFILES_KEY = 'omnivault_v2_profiles_v1';
+const STORAGE_ACTIVE_PROFILE_KEY = 'omnivault_v2_active_profile_v1';
+
+export type ProfileSeedMode = 'base' | 'clone' | 'empty';
+
+export interface LibraryProfile {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  itemCount: number;
+  hasLocalEdits: boolean;
+}
+
+interface SlotKeys {
+  libraryKey: string;
+  dirtyKey: string;
+  lastModKey: string;
+}
+
+function getSlotKeys(profileId: string): SlotKeys {
+  if (profileId === DEFAULT_PROFILE_ID) {
+    return {
+      libraryKey: STORAGE_LIBRARY_KEY,
+      dirtyKey: STORAGE_DIRTY_KEY,
+      lastModKey: STORAGE_LAST_MOD_KEY,
+    };
+  }
+  return {
+    libraryKey: `omnivault_v2_profile_${profileId}_library`,
+    dirtyKey: `omnivault_v2_profile_${profileId}_dirty`,
+    lastModKey: `omnivault_v2_profile_${profileId}_last_modified`,
+  };
+}
+
+function getDefaultProfileName(): string {
+  try {
+    return localStorage.getItem('omnivault_lang') === 'en' ? 'My Archive' : 'Мой архив';
+  } catch {
+    return 'Мой архив';
+  }
+}
 
 function getFallbackKey(item: MediaItem): string {
   return `${item.category}:${item.title.toLowerCase().trim()}:${item.year ?? ''}`;
 }
 
-function readLocalEdits(): { items: MediaItem[]; lastModified: number } | null {
+function readSlotLocalEdits(profileId: string): { items: MediaItem[]; lastModified: number } | null {
   try {
-    if (localStorage.getItem(STORAGE_DIRTY_KEY) !== 'true') return null;
-    const raw = localStorage.getItem(STORAGE_LIBRARY_KEY);
+    const keys = getSlotKeys(profileId);
+    if (localStorage.getItem(keys.dirtyKey) !== 'true') return null;
+    const raw = localStorage.getItem(keys.libraryKey);
     if (!raw) return null;
     const parsed = parseLibraryPayload(JSON.parse(raw));
     if (!parsed) return null;
@@ -25,78 +69,346 @@ function readLocalEdits(): { items: MediaItem[]; lastModified: number } | null {
   }
 }
 
+function readProfilesRegistry(): LibraryProfile[] {
+  const now = Date.now();
+  const fallbackDefault: LibraryProfile = {
+    id: DEFAULT_PROFILE_ID,
+    name: getDefaultProfileName(),
+    createdAt: now,
+    updatedAt: now,
+    itemCount: 0,
+    hasLocalEdits: false,
+  };
+
+  try {
+    const raw = localStorage.getItem(STORAGE_PROFILES_KEY);
+    if (!raw) return [fallbackDefault];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [fallbackDefault];
+
+    const cleaned: LibraryProfile[] = [];
+    const seen = new Set<string>();
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Partial<LibraryProfile>;
+      const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      cleaned.push({
+        id,
+        name:
+          typeof obj.name === 'string' && obj.name.trim()
+            ? obj.name.trim()
+            : id === DEFAULT_PROFILE_ID
+              ? getDefaultProfileName()
+              : id,
+        createdAt: typeof obj.createdAt === 'number' && obj.createdAt > 0 ? obj.createdAt : now,
+        updatedAt: typeof obj.updatedAt === 'number' && obj.updatedAt > 0 ? obj.updatedAt : now,
+        itemCount: typeof obj.itemCount === 'number' && obj.itemCount >= 0 ? obj.itemCount : 0,
+        hasLocalEdits: Boolean(obj.hasLocalEdits),
+      });
+    }
+
+    if (!seen.has(DEFAULT_PROFILE_ID)) {
+      cleaned.unshift(fallbackDefault);
+    }
+    return cleaned;
+  } catch {
+    return [fallbackDefault];
+  }
+}
+
+function writeProfilesRegistry(next: LibraryProfile[]): void {
+  try {
+    localStorage.setItem(STORAGE_PROFILES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors for metadata registry
+  }
+}
+
+function readInitialActiveProfileId(registry: LibraryProfile[]): string {
+  try {
+    const stored = localStorage.getItem(STORAGE_ACTIVE_PROFILE_KEY);
+    if (stored && registry.some((p) => p.id === stored)) {
+      return stored;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_PROFILE_ID;
+}
+
 export function useLibrary(onStorageError?: () => void) {
+  const initialRegistryRef = useRef<LibraryProfile[] | null>(null);
+  if (!initialRegistryRef.current) {
+    initialRegistryRef.current = readProfilesRegistry();
+  }
+  const initialActiveIdRef = useRef<string>(
+    readInitialActiveProfileId(initialRegistryRef.current),
+  );
+
+  const [profiles, setProfiles] = useState<LibraryProfile[]>(initialRegistryRef.current);
+  const [activeProfileId, setActiveProfileId] = useState<string>(initialActiveIdRef.current);
+  const activeProfileIdRef = useRef<string>(initialActiveIdRef.current);
+
   const [items, setItems] = useState<MediaItem[]>([]);
   const [baseCount, setBaseCount] = useState(0);
   const [lastModified, setLastModified] = useState<number>(Date.now());
-  const [hasLocalEdits, setHasLocalEdits] = useState<boolean>(
-    () => localStorage.getItem(STORAGE_DIRTY_KEY) === 'true',
-  );
+  const [hasLocalEdits, setHasLocalEdits] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(getSlotKeys(initialActiveIdRef.current).dirtyKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const persistLocal = useCallback(
-    (nextItems: MediaItem[], nextModified = Date.now()) => {
+  const updateProfileMeta = useCallback(
+    (
+      profileId: string,
+      patch: Partial<Pick<LibraryProfile, 'name' | 'itemCount' | 'updatedAt' | 'hasLocalEdits'>>,
+    ) => {
+      setProfiles((prev) => {
+        const exists = prev.some((p) => p.id === profileId);
+        const now = Date.now();
+        const next = exists
+          ? prev.map((p) => (p.id === profileId ? { ...p, ...patch } : p))
+          : [
+              ...prev,
+              {
+                id: profileId,
+                name: patch.name || getDefaultProfileName(),
+                createdAt: now,
+                updatedAt: patch.updatedAt ?? now,
+                itemCount: patch.itemCount ?? 0,
+                hasLocalEdits: patch.hasLocalEdits ?? false,
+              },
+            ];
+        writeProfilesRegistry(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const persistLocalForProfile = useCallback(
+    (profileId: string, nextItems: MediaItem[], nextModified = Date.now()) => {
       try {
+        const keys = getSlotKeys(profileId);
         const payload = buildLibraryPayload(nextItems, nextModified);
-        localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(payload));
-        localStorage.setItem(STORAGE_DIRTY_KEY, 'true');
-        localStorage.setItem(STORAGE_LAST_MOD_KEY, String(nextModified));
-        setHasLocalEdits(true);
-        setLastModified(nextModified);
+        localStorage.setItem(keys.libraryKey, JSON.stringify(payload));
+        localStorage.setItem(keys.dirtyKey, 'true');
+        localStorage.setItem(keys.lastModKey, String(nextModified));
+        if (activeProfileIdRef.current === profileId) {
+          setHasLocalEdits(true);
+          setLastModified(nextModified);
+        }
+        updateProfileMeta(profileId, {
+          itemCount: nextItems.length,
+          updatedAt: nextModified,
+          hasLocalEdits: true,
+        });
       } catch (err) {
         console.error('Failed to persist library in localStorage:', err);
         onStorageError?.();
       }
     },
-    [onStorageError],
+    [onStorageError, updateProfileMeta],
   );
 
-  const loadInitial = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const persistLocal = useCallback(
+    (nextItems: MediaItem[], nextModified = Date.now()) => {
+      persistLocalForProfile(activeProfileIdRef.current, nextItems, nextModified);
+    },
+    [persistLocalForProfile],
+  );
 
-    const localData = readLocalEdits();
-    if (localData) {
-      setItems(localData.items);
-      setLastModified(localData.lastModified);
-      setHasLocalEdits(true);
-      setLoading(false);
+  const loadSlot = useCallback(
+    async (profileId: string) => {
+      setLoading(true);
+      setError(null);
 
-      // One-time safe cleanup persistence for existing localStorage libraries
+      activeProfileIdRef.current = profileId;
+      setActiveProfileId(profileId);
       try {
-        if (localStorage.getItem(STORAGE_TAXONOMY_CLEANED_KEY) !== 'true') {
-          const payload = buildLibraryPayload(localData.items, localData.lastModified);
-          localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(payload));
-          localStorage.setItem(STORAGE_TAXONOMY_CLEANED_KEY, 'true');
-        }
+        localStorage.setItem(STORAGE_ACTIVE_PROFILE_KEY, profileId);
       } catch {
         // Ignore storage errors
       }
 
-      // Fetch base count silently in background if possible
-      fetchLibraryData()
-        .then((base) => setBaseCount(base.items.length))
-        .catch(() => {});
-      return;
-    }
+      const localData = readSlotLocalEdits(profileId);
+      if (localData) {
+        setItems(localData.items);
+        setLastModified(localData.lastModified);
+        setHasLocalEdits(true);
+        setLoading(false);
+        updateProfileMeta(profileId, {
+          itemCount: localData.items.length,
+          updatedAt: localData.lastModified,
+          hasLocalEdits: true,
+        });
 
-    try {
-      const payload = await fetchLibraryData();
-      setItems(payload.items);
-      setBaseCount(payload.items.length);
-      setLastModified(payload.lastModified);
-      setHasLocalEdits(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load library');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+        // One-time safe cleanup persistence for existing localStorage libraries
+        try {
+          if (
+            profileId === DEFAULT_PROFILE_ID &&
+            localStorage.getItem(STORAGE_TAXONOMY_CLEANED_KEY) !== 'true'
+          ) {
+            const payload = buildLibraryPayload(localData.items, localData.lastModified);
+            localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(payload));
+            localStorage.setItem(STORAGE_TAXONOMY_CLEANED_KEY, 'true');
+          }
+        } catch {
+          // Ignore storage errors
+        }
+
+        fetchLibraryData()
+          .then((base) => setBaseCount(base.items.length))
+          .catch(() => {});
+        return;
+      }
+
+      try {
+        const payload = await fetchLibraryData();
+        setItems(payload.items);
+        setBaseCount(payload.items.length);
+        setLastModified(payload.lastModified);
+        setHasLocalEdits(false);
+        updateProfileMeta(profileId, {
+          itemCount: payload.items.length,
+          updatedAt: payload.lastModified,
+          hasLocalEdits: false,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load library');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [updateProfileMeta],
+  );
+
+  const loadInitial = useCallback(async () => {
+    await loadSlot(activeProfileIdRef.current);
+  }, [loadSlot]);
 
   useEffect(() => {
     void loadInitial();
   }, [loadInitial]);
+
+  const switchProfile = useCallback(
+    async (profileId: string) => {
+      if (profileId === activeProfileIdRef.current) return;
+      await loadSlot(profileId);
+    },
+    [loadSlot],
+  );
+
+  const createProfile = useCallback(
+    async (name: string, seedMode: ProfileSeedMode): Promise<LibraryProfile> => {
+      const cleanName = name.trim() || `Slot ${profiles.length + 1}`;
+      const now = Date.now();
+      const newId = `slot-${now}`;
+      let seedItems: MediaItem[] = [];
+      let seededDirty = false;
+      let seededModified = now;
+
+      if (seedMode === 'clone') {
+        seedItems = items.map((item) => ({
+          ...item,
+          genres: [...item.genres],
+          tags: [...item.tags],
+          actors: [...item.actors],
+          actorsRu: [...item.actorsRu],
+        }));
+        seededDirty = true;
+      } else if (seedMode === 'empty') {
+        seedItems = [];
+        seededDirty = true;
+      } else {
+        try {
+          const base = await fetchLibraryData();
+          seedItems = base.items;
+          seededModified = base.lastModified;
+          setBaseCount(base.items.length);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to load base library');
+        }
+        seededDirty = false;
+      }
+
+      const newProfile: LibraryProfile = {
+        id: newId,
+        name: cleanName,
+        createdAt: now,
+        updatedAt: seededModified,
+        itemCount: seedItems.length,
+        hasLocalEdits: seededDirty,
+      };
+
+      setProfiles((prev) => {
+        const next = [...prev, newProfile];
+        writeProfilesRegistry(next);
+        return next;
+      });
+
+      if (seededDirty) {
+        persistLocalForProfile(newId, seedItems, now);
+      }
+
+      activeProfileIdRef.current = newId;
+      setActiveProfileId(newId);
+      try {
+        localStorage.setItem(STORAGE_ACTIVE_PROFILE_KEY, newId);
+      } catch {
+        // Ignore storage errors
+      }
+      setItems(seedItems);
+      setLastModified(seededModified);
+      setHasLocalEdits(seededDirty);
+      setError(null);
+      setLoading(false);
+
+      return newProfile;
+    },
+    [items, persistLocalForProfile, profiles.length],
+  );
+
+  const renameProfile = useCallback(
+    (profileId: string, nextName: string) => {
+      const clean = nextName.trim();
+      if (!clean) return;
+      updateProfileMeta(profileId, { name: clean });
+    },
+    [updateProfileMeta],
+  );
+
+  const deleteProfile = useCallback(
+    async (profileId: string) => {
+      if (profileId === DEFAULT_PROFILE_ID) return;
+
+      const keys = getSlotKeys(profileId);
+      try {
+        localStorage.removeItem(keys.libraryKey);
+        localStorage.removeItem(keys.dirtyKey);
+        localStorage.removeItem(keys.lastModKey);
+      } catch {
+        // Ignore storage errors
+      }
+
+      setProfiles((prev) => {
+        const next = prev.filter((p) => p.id !== profileId);
+        writeProfilesRegistry(next);
+        return next;
+      });
+
+      if (activeProfileIdRef.current === profileId) {
+        await loadSlot(DEFAULT_PROFILE_ID);
+      }
+    },
+    [loadSlot],
+  );
 
   const saveItem = useCallback(
     (nextItem: MediaItem, isEdit: boolean) => {
@@ -230,21 +542,42 @@ export function useLibrary(onStorageError?: () => void) {
   const resetToBaseLibrary = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const currentId = activeProfileIdRef.current;
+    const keys = getSlotKeys(currentId);
     try {
-      localStorage.removeItem(STORAGE_LIBRARY_KEY);
-      localStorage.removeItem(STORAGE_DIRTY_KEY);
-      localStorage.removeItem(STORAGE_LAST_MOD_KEY);
+      localStorage.removeItem(keys.libraryKey);
+      localStorage.removeItem(keys.dirtyKey);
+      localStorage.removeItem(keys.lastModKey);
       const payload = await fetchLibraryData();
       setItems(payload.items);
       setBaseCount(payload.items.length);
       setLastModified(payload.lastModified);
       setHasLocalEdits(false);
+      updateProfileMeta(currentId, {
+        itemCount: payload.items.length,
+        updatedAt: payload.lastModified,
+        hasLocalEdits: false,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reload library.json');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [updateProfileMeta]);
+
+  const activeProfile = useMemo<LibraryProfile>(
+    () =>
+      profiles.find((p) => p.id === activeProfileId) ??
+      profiles[0] ?? {
+        id: DEFAULT_PROFILE_ID,
+        name: getDefaultProfileName(),
+        createdAt: Date.now(),
+        updatedAt: lastModified,
+        itemCount: items.length,
+        hasLocalEdits,
+      },
+    [profiles, activeProfileId, lastModified, items.length, hasLocalEdits],
+  );
 
   return {
     items,
@@ -253,6 +586,13 @@ export function useLibrary(onStorageError?: () => void) {
     loading,
     error,
     hasLocalEdits,
+    profiles,
+    activeProfileId,
+    activeProfile,
+    switchProfile,
+    createProfile,
+    renameProfile,
+    deleteProfile,
     saveItem,
     deleteItem,
     importJsonItems,

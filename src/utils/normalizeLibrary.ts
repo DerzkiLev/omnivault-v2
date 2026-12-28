@@ -1,5 +1,6 @@
 import { AUTHORITY_SOURCES_BY_CAT, MEDIA_CATEGORIES } from '@/config/mediaConfig';
 import { cleanGenres, cleanTags } from '@/utils/genreUtils';
+import { normalizeRussianPersonList, normalizeRussianPersonNames } from '@/utils/personUtils';
 import type {
   LibraryPayload,
   MediaCategory,
@@ -90,6 +91,10 @@ export function normalizeMediaItem(
   const id = toTrimmedString(raw.id) || `item-${fallbackTimestamp}-${index}`;
   const defaultSource = AUTHORITY_SOURCES_BY_CAT[category][0] || 'IMDb';
 
+  const director = toTrimmedString(raw.director);
+  const author = toTrimmedString(raw.author);
+  const actors = toStringList(raw.actors);
+
   return {
     id,
     updatedAt,
@@ -110,13 +115,13 @@ export function normalizeMediaItem(
     myRating: toRating(raw.myRating, 10),
     authorityRating: toRating(raw.authorityRating, 100),
     authoritySource: toTrimmedString(raw.authoritySource) || defaultSource,
-    director: toTrimmedString(raw.director),
-    directorRu: toTrimmedString(raw.directorRu),
-    actors: toStringList(raw.actors),
-    actorsRu: toStringList(raw.actorsRu),
+    director,
+    directorRu: normalizeRussianPersonNames(toTrimmedString(raw.directorRu), director),
+    actors,
+    actorsRu: normalizeRussianPersonList(toStringList(raw.actorsRu), actors),
     studio: toTrimmedString(raw.studio),
-    author: toTrimmedString(raw.author),
-    authorRu: toTrimmedString(raw.authorRu),
+    author,
+    authorRu: normalizeRussianPersonNames(toTrimmedString(raw.authorRu), author),
     poster: toTrimmedString(raw.poster),
     trailerUrl: toTrimmedString(raw.trailerUrl),
     description: toTrimmedString(raw.description),

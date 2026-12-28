@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Database,
+  Dices,
   Film,
   Gamepad2,
   Globe,
@@ -22,8 +23,10 @@ interface HeaderProps {
   activeCategory: ActiveTab;
   categoryCounts: Record<'all' | MediaCategory, number>;
   hasLocalEdits: boolean;
+  activeProfileName?: string;
   onSelectCategory: (cat: ActiveTab) => void;
   onToggleLang: () => void;
+  onOpenTonightModal: () => void;
   onOpenDataModal: () => void;
   onOpenAddModal: () => void;
 }
@@ -33,8 +36,10 @@ export function Header({
   activeCategory,
   categoryCounts,
   hasLocalEdits,
+  activeProfileName,
   onSelectCategory,
   onToggleLang,
+  onOpenTonightModal,
   onOpenDataModal,
   onOpenAddModal,
 }: HeaderProps) {
@@ -69,8 +74,8 @@ export function Header({
 
   return (
     <header className="glass-header sticky top-0 z-40 w-full transition-all">
-      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
-        <div className="flex items-center justify-between h-16 sm:h-20 gap-2 xl:gap-3">
+      <div className="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 sm:h-20 gap-2 xl:gap-3 min-w-0">
           {/* Brand Logo */}
           <button
             type="button"
@@ -82,23 +87,13 @@ export function Header({
                 <Layers className="w-5 h-5 text-indigo-400 group-hover:text-white transition-colors" />
               </div>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
-                  OmniVault
-                </span>
-                <span className="hidden 2xl:inline-block text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                  v2.0
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-400 hidden sm:block max-w-[165px] xl:max-w-[210px] truncate">
-                {t(lang, 'brandSubtitle')}
-              </p>
-            </div>
+            <span className="font-display font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
+              OmniVault
+            </span>
           </button>
 
           {/* Desktop Navigation Tabs */}
-          <div className="hidden lg:flex items-center gap-1 min-w-0 flex-1 max-w-xl xl:max-w-2xl">
+          <div className="hidden lg:flex items-center gap-1 min-w-0 flex-1 max-w-2xl xl:max-w-3xl 2xl:max-w-4xl">
             <button
               type="button"
               onClick={() => scrollNav(-220)}
@@ -176,9 +171,25 @@ export function Header({
 
             <button
               type="button"
+              onClick={onOpenTonightModal}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
+              title={t(lang, 'tonightBtnTitle')}
+            >
+              <Dices className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="hidden xl:inline">{t(lang, 'tonightBtnShort')}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenDataModal}
               className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-vault-850 hover:bg-vault-800 border border-white/10 text-slate-200 text-xs font-medium transition-all hover:border-cyan-500/40 active:scale-95 whitespace-nowrap"
-              title={hasLocalEdits ? t(lang, 'localEditsBadge') : t(lang, 'dataCenterBtn')}
+              title={
+                activeProfileName
+                  ? `${activeProfileName} • ${hasLocalEdits ? t(lang, 'localEditsBadge') : t(lang, 'dataCenterBtn')}`
+                  : hasLocalEdits
+                    ? t(lang, 'localEditsBadge')
+                    : t(lang, 'dataCenterBtn')
+              }
             >
               <Database className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
               <span className="hidden md:inline">{t(lang, 'dataCenterBtn')}</span>

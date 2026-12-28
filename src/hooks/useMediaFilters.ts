@@ -9,6 +9,7 @@ import type {
   MediaStatus,
   MediaSubType,
 } from '@/types/media';
+import { getItemAuditIssues, summarizeAudit, type AuditIssue } from '@/utils/auditUtils';
 import {
   lookupGenreTranslation,
   lookupTagTranslation,
@@ -47,8 +48,16 @@ export function useMediaFilters(
   const [person, setPerson] = useState<string>('');
   const [sortField, setSortFieldState] = useState<SortField>('myRating');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [auditMode, setAuditMode] = useState(false);
+  const [auditIssueFilter, setAuditIssueFilter] = useState<'all' | AuditIssue>('all');
 
   const debouncedSearch = useDebounce(searchInput, 200);
+
+  const auditSummary = useMemo(() => summarizeAudit(items), [items]);
+
+  const toggleAuditMode = useCallback(() => {
+    setAuditMode((prev) => !prev);
+  }, []);
 
   const getGenreLabel = useCallback(
     (g: string) => labelHelpers?.getGenreLabel?.(g) ?? lookupGenreTranslation(g, lang) ?? g,
@@ -223,6 +232,8 @@ export function useMediaFilters(
     setYear('All');
     setSubType('All');
     setPerson('');
+    setAuditMode(false);
+    setAuditIssueFilter('all');
   }, []);
 
   const hasActiveFilters = Boolean(
@@ -232,7 +243,8 @@ export function useMediaFilters(
       tag !== 'All' ||
       year !== 'All' ||
       subType !== 'All' ||
-      person.trim(),
+      person.trim() ||
+      auditMode,
   );
 
   const filteredItems = useMemo(() => {
@@ -250,6 +262,11 @@ export function useMediaFilters(
 
       if (status !== 'All' && item.status !== status) return false;
       if (subType !== 'All' && item.subType !== subType) return false;
+      if (auditMode) {
+        const issues = getItemAuditIssues(item);
+        if (issues.length === 0) return false;
+        if (auditIssueFilter !== 'all' && !issues.includes(auditIssueFilter)) return false;
+      }
       if (
         selectedGenreKey &&
         !item.genres.some((g) => normalizeTaxonomyKey(g) === selectedGenreKey)
@@ -348,6 +365,8 @@ export function useMediaFilters(
     debouncedSearch,
     sortField,
     sortDirection,
+    auditMode,
+    auditIssueFilter,
     lang,
     getGenreLabel,
     getTagLabel,
@@ -367,6 +386,9 @@ export function useMediaFilters(
     person,
     sortField,
     sortDirection,
+    auditMode,
+    auditIssueFilter,
+    auditSummary,
     categoryCounts,
     coreGenres,
     rareGenres,
@@ -387,6 +409,9 @@ export function useMediaFilters(
     filterByPerson,
     setSortField,
     toggleSortDirection,
+    setAuditMode,
+    setAuditIssueFilter,
+    toggleAuditMode,
     resetAllFilters,
   };
 }

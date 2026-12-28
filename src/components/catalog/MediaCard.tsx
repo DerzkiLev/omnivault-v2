@@ -1,8 +1,10 @@
 import { memo } from 'react';
-import { Clock, Play, Star } from 'lucide-react';
+import { AlertTriangle, Clock, Play, Star } from 'lucide-react';
 import { CategoryBadge, PlatformBadge, StatusBadge } from '@/components/common/Badges';
 import { PosterImage } from '@/components/common/PosterImage';
+import { t } from '@/i18n/translations';
 import type { Language, MediaItem } from '@/types/media';
+import { getItemAuditIssues, type AuditIssue } from '@/utils/auditUtils';
 import {
   formatMovieDuration,
   formatSeasonsEpisodes,
@@ -14,6 +16,7 @@ import {
 interface MediaCardProps {
   item: MediaItem;
   lang: Language;
+  auditMode?: boolean;
   getGenreLabel: (genre: string) => string;
   getTagLabel: (tag: string) => string;
   onSelect: (item: MediaItem) => void;
@@ -22,6 +25,7 @@ interface MediaCardProps {
 export const MediaCard = memo(function MediaCard({
   item,
   lang,
+  auditMode = false,
   getGenreLabel,
   getTagLabel,
   onSelect,
@@ -38,11 +42,19 @@ export const MediaCard = memo(function MediaCard({
       : '';
   const visibleGenres = item.genres.slice(0, 3);
   const visibleTags = item.tags.slice(0, 2);
+  const auditIssues = auditMode ? getItemAuditIssues(item) : [];
+  const auditLabelMap: Record<AuditIssue, string> = {
+    missing_poster: t(lang, 'auditMissingPoster'),
+    missing_year: t(lang, 'auditMissingYear'),
+    missing_authority_rating: t(lang, 'auditMissingAuth'),
+  };
 
   return (
     <article
       onClick={() => onSelect(item)}
-      className="media-card glass-panel rounded-2xl overflow-hidden flex flex-col cursor-pointer group"
+      className={`media-card glass-panel rounded-2xl overflow-hidden flex flex-col cursor-pointer group ${
+        auditIssues.length > 0 ? 'border-amber-500/50 ring-1 ring-amber-500/25' : ''
+      }`}
     >
       {/* 2:3 Poster Wrapper */}
       <div className="relative aspect-[2/3] w-full bg-vault-950 overflow-hidden">
@@ -154,6 +166,20 @@ export const MediaCard = memo(function MediaCard({
             );
           })}
         </div>
+
+        {auditIssues.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-2 border-t border-amber-500/20">
+            {auditIssues.map((issue) => (
+              <span
+                key={issue}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35"
+              >
+                <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                <span>{auditLabelMap[issue]}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </article>
   );

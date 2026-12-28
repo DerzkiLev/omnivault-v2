@@ -14,6 +14,8 @@ interface CatalogViewProps {
   totalLibraryCount: number;
   activeCategory: ActiveTab;
   viewMode: ViewMode;
+  hasActiveFilters: boolean;
+  auditMode: boolean;
   getGenreLabel: (genre: string) => string;
   getTagLabel: (tag: string) => string;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -24,9 +26,11 @@ interface CatalogViewProps {
 export function CatalogView({
   lang,
   items,
-  totalLibraryCount,
+  totalLibraryCount: _totalLibraryCount,
   activeCategory,
   viewMode,
+  hasActiveFilters,
+  auditMode,
   getGenreLabel,
   getTagLabel,
   onChangeViewMode,
@@ -63,48 +67,52 @@ export function CatalogView({
 
   const visibleItems = items.slice(0, visibleCount);
   const isListMode = activeCategory === 'leaderboard' || viewMode === 'compact';
+  const showToolbar = hasActiveFilters || activeCategory !== 'leaderboard';
 
   return (
     <section className="space-y-4">
-      {/* Results Counter & View Mode Bar */}
-      <div className="flex items-center justify-between px-1">
-        <div className="text-xs sm:text-sm text-slate-400 font-medium">
-          {t(lang, 'showingResults')}{' '}
-          <span className="text-white font-mono font-bold">{items.length}</span>{' '}
-          {t(lang, 'ofTotal')}{' '}
-          <span className="text-white font-mono">{totalLibraryCount}</span>{' '}
-          {t(lang, 'titlesWord')}
-        </div>
-
-        {activeCategory !== 'leaderboard' && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('grid')}
-              className={`p-2 rounded-lg border transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-vault-800 text-indigo-400 border-white/10'
-                  : 'bg-vault-900 text-slate-400 hover:text-white border-white/5'
-              }`}
-              title={t(lang, 'gridViewTitle')}
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('compact')}
-              className={`p-2 rounded-lg border transition-colors ${
-                viewMode === 'compact'
-                  ? 'bg-vault-800 text-indigo-400 border-white/10'
-                  : 'bg-vault-900 text-slate-400 hover:text-white border-white/5'
-              }`}
-              title={t(lang, 'compactViewTitle')}
-            >
-              <List className="w-4 h-4" />
-            </button>
+      {/* Results Counter (only when actively filtered) & View Mode Bar */}
+      {showToolbar && (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <div>
+            {hasActiveFilters && (
+              <div className="text-xs sm:text-sm text-slate-400 font-medium tabular-nums">
+                {t(lang, 'filteredFoundLabel')}:{' '}
+                <span className="text-white font-mono font-bold">{items.length}</span>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          {activeCategory !== 'leaderboard' && (
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('grid')}
+                className={`p-2 rounded-lg border transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-vault-800 text-indigo-400 border-white/10'
+                    : 'bg-vault-900 text-slate-400 hover:text-white border-white/5'
+                }`}
+                title={t(lang, 'gridViewTitle')}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('compact')}
+                className={`p-2 rounded-lg border transition-colors ${
+                  viewMode === 'compact'
+                    ? 'bg-vault-800 text-indigo-400 border-white/10'
+                    : 'bg-vault-900 text-slate-400 hover:text-white border-white/5'
+                }`}
+                title={t(lang, 'compactViewTitle')}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Empty State */}
       {items.length === 0 ? (
@@ -126,23 +134,34 @@ export function CatalogView({
         </div>
       ) : isListMode ? (
         <div className="space-y-3">
+          {visibleItems.length > 0 && (
+            <div className="hidden sm:flex items-center justify-end gap-3 px-4 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+              <div className="grid grid-cols-[104px_56px] items-center gap-2 px-3">
+                <span className="text-right">{t(lang, 'colSourceLabel')}</span>
+                <span className="text-right">{t(lang, 'colSourceScoreLabel')}</span>
+              </div>
+              <span className="w-[86px] text-center">{t(lang, 'colMyRatingLabel')}</span>
+            </div>
+          )}
           {visibleItems.map((item, idx) => (
             <LeaderboardRow
               key={item.id}
               item={item}
               rank={idx + 1}
               lang={lang}
+              auditMode={auditMode}
               onSelect={onSelectItem}
             />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-5">
           {visibleItems.map((item) => (
             <MediaCard
               key={item.id}
               item={item}
               lang={lang}
+              auditMode={auditMode}
               getGenreLabel={getGenreLabel}
               getTagLabel={getTagLabel}
               onSelect={onSelectItem}

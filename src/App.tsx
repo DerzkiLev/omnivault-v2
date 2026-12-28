@@ -10,8 +10,9 @@ import { StatsBar } from '@/components/layout/StatsBar';
 import { DataModal } from '@/components/modals/DataModal';
 import { DetailModal } from '@/components/modals/DetailModal';
 import { MediaFormModal } from '@/components/modals/MediaFormModal';
+import { TonightPickerModal } from '@/components/modals/TonightPickerModal';
 import { useLabelTranslations } from '@/hooks/useLabelTranslations';
-import { useLibrary } from '@/hooks/useLibrary';
+import { useLibrary, type ProfileSeedMode } from '@/hooks/useLibrary';
 import { useMediaFilters } from '@/hooks/useMediaFilters';
 import { useToasts } from '@/hooks/useToasts';
 import { t } from '@/i18n/translations';
@@ -35,6 +36,12 @@ export default function App() {
     loading,
     error,
     hasLocalEdits,
+    profiles,
+    activeProfileId,
+    activeProfile,
+    switchProfile,
+    createProfile,
+    deleteProfile,
     saveItem,
     deleteItem,
     importJsonItems,
@@ -56,6 +63,7 @@ export default function App() {
     editItem: MediaItem | null;
   }>({ open: false, editItem: null });
   const [dataModalOpen, setDataModalOpen] = useState(false);
+  const [tonightModalOpen, setTonightModalOpen] = useState(false);
 
   const selectedItem = useMemo(
     () => (selectedItemId ? items.find((i) => i.id === selectedItemId) ?? null : null),
@@ -74,12 +82,14 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    const hasOpenModal = Boolean(selectedItem || formModalState.open || dataModalOpen);
+    const hasOpenModal = Boolean(
+      selectedItem || formModalState.open || dataModalOpen || tonightModalOpen,
+    );
     document.body.style.overflow = hasOpenModal ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
-  }, [selectedItem, formModalState.open, dataModalOpen]);
+  }, [selectedItem, formModalState.open, dataModalOpen, tonightModalOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -87,6 +97,7 @@ export default function App() {
         setSelectedItemId(null);
         setFormModalState({ open: false, editItem: null });
         setDataModalOpen(false);
+        setTonightModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -134,20 +145,54 @@ export default function App() {
     showToast(t(lang, 'toastCleared'), 'amber');
   };
 
+  const handleSwitchProfile = async (profileId: string) => {
+    setSelectedItemId(null);
+    await switchProfile(profileId);
+    const target = profiles.find((p) => p.id === profileId);
+    showToast(
+      target
+        ? `${t(lang, 'toastProfileSwitched')}: ${target.name}`
+        : t(lang, 'toastProfileSwitched'),
+      'emerald',
+    );
+  };
+
+  const handleCreateProfile = async (name: string, seedMode: ProfileSeedMode) => {
+    setSelectedItemId(null);
+    const created = await createProfile(name, seedMode);
+    showToast(`${t(lang, 'toastProfileCreated')}: ${created.name}`, 'emerald');
+  };
+
+  const handleDeleteProfile = async (profileId: string) => {
+    setSelectedItemId(null);
+    await deleteProfile(profileId);
+    showToast(t(lang, 'toastProfileDeleted'), 'amber');
+  };
+
+  const handleOpenAudit = () => {
+    filters.setAuditMode(true);
+    filters.setAuditIssueFilter('all');
+    if (filters.activeCategory === 'leaderboard') {
+      filters.setCategory('all');
+    }
+  };
+
   return (
-    <div className="min-h-screen flex flex-col pb-20 lg:pb-10">
+    <div className="min-h-screen flex flex-col pb-20 lg:pb-10 overflow-x-clip">
       <Header
         lang={lang}
         activeCategory={filters.activeCategory}
         categoryCounts={filters.categoryCounts}
         hasLocalEdits={hasLocalEdits}
+        activeProfileName={activeProfile.name}
         onSelectCategory={filters.setCategory}
         onToggleLang={handleToggleLang}
+        onOpenTonightModal={() => setTonightModalOpen(true)}
         onOpenDataModal={() => setDataModalOpen(true)}
         onOpenAddModal={() => setFormModalState({ open: true, editItem: null })}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-6">
+      <main className="flex-1 max-w-[1800px] w-full min-w-0 mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 space-y-5">
         {loading && (
           <div className="glass-panel rounded-2xl p-10 text-center text-sm text-slate-300">
             {t(lang, 'loadingLibrary')}
@@ -194,6 +239,9 @@ export default function App() {
               person={filters.person}
               sortField={filters.sortField}
               sortDirection={filters.sortDirection}
+              auditMode={filters.auditMode}
+              auditIssueFilter={filters.auditIssueFilter}
+              auditSummary={filters.auditSummary}
               coreGenres={filters.coreGenres}
               rareGenres={filters.rareGenres}
               availableTags={filters.availableTags}
@@ -209,6 +257,8 @@ export default function App() {
               onClearPerson={() => filters.filterByPerson('')}
               onSortFieldChange={filters.setSortField}
               onToggleSortDirection={filters.toggleSortDirection}
+              onToggleAuditMode={filters.toggleAuditMode}
+              onAuditIssueFilterChange={filters.setAuditIssueFilter}
               onResetAll={filters.resetAllFilters}
             />
 
@@ -226,6 +276,8 @@ export default function App() {
               totalLibraryCount={items.length}
               activeCategory={filters.activeCategory}
               viewMode={filters.viewMode}
+              hasActiveFilters={filters.hasActiveFilters}
+              auditMode={filters.auditMode}
               getGenreLabel={labelTranslations.getGenreLabel}
               getTagLabel={labelTranslations.getTagLabel}
               onChangeViewMode={filters.setViewMode}
@@ -280,16 +332,37 @@ export default function App() {
           items={items}
           lastModified={lastModified}
           hasLocalEdits={hasLocalEdits}
+          profiles={profiles}
+          activeProfileId={activeProfileId}
+          auditSummary={filters.auditSummary}
           autoTranslateLabels={labelTranslations.autoTranslateEnabled}
           onToggleAutoTranslateLabels={labelTranslations.setAutoTranslateEnabled}
           onClearTranslationCache={labelTranslations.clearTranslationCache}
           onClose={() => setDataModalOpen(false)}
+          onSwitchProfile={handleSwitchProfile}
+          onCreateProfile={handleCreateProfile}
+          onDeleteProfile={handleDeleteProfile}
+          onOpenAudit={handleOpenAudit}
           onImportJson={handleImportJson}
           onImportCsv={handleImportCsv}
           onResetBase={handleResetBase}
           onClearLibrary={handleClearLibrary}
           onErrorToast={(msg) => showToast(msg, 'rose')}
           onExportToast={() => showToast(t(lang, 'toastJsonExported'), 'emerald')}
+        />
+      )}
+
+      {tonightModalOpen && (
+        <TonightPickerModal
+          lang={lang}
+          items={items}
+          onClose={() => setTonightModalOpen(false)}
+          onPickItem={(item) => setSelectedItemId(item.id)}
+          onApplyToCatalog={({ category, subType }) => {
+            filters.setCategory(category);
+            filters.setStatus('Planned');
+            filters.setSubType(subType);
+          }}
         />
       )}
 

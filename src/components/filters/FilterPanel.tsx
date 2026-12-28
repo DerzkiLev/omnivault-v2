@@ -337,7 +337,7 @@ export function FilterPanel({
                 <button
                   type="button"
                   onClick={() => onGenreChange('All')}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-sans font-medium tracking-normal whitespace-nowrap shrink-0 transition-all ${
                     genre === 'All'
                       ? 'bg-indigo-600 text-white shadow-sm'
                       : 'bg-vault-950/90 text-slate-400 hover:text-white border border-white/5'
@@ -360,7 +360,7 @@ export function FilterPanel({
                       type="button"
                       onClick={() => onGenreChange(g)}
                       title={label !== g ? g : undefined}
-                      className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all ${
+                      className={`px-3 py-1.5 rounded-full text-xs font-sans font-medium tracking-normal whitespace-nowrap shrink-0 transition-all ${
                         isActive
                           ? 'bg-indigo-600 text-white shadow-sm'
                           : 'bg-vault-950/90 text-slate-400 hover:text-white border border-white/5'
@@ -419,7 +419,7 @@ export function FilterPanel({
                   <button
                     type="button"
                     onClick={() => onTagChange('All')}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-all ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-sans font-medium tracking-normal whitespace-nowrap shrink-0 transition-all ${
                       tag === 'All'
                         ? 'bg-cyan-600 text-white shadow-sm'
                         : 'bg-vault-950/70 text-cyan-200/75 hover:text-white border border-cyan-500/20'
@@ -439,7 +439,7 @@ export function FilterPanel({
                       type="button"
                       onClick={() => onTagChange(tg)}
                       title={display !== tg ? tg : undefined}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-all ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-sans font-medium tracking-normal whitespace-nowrap shrink-0 transition-all ${
                         isActive
                           ? 'bg-cyan-600 text-white shadow-sm'
                           : 'bg-vault-950/70 text-cyan-200/75 hover:text-white border border-cyan-500/20'
@@ -543,7 +543,7 @@ export function FilterPanel({
           )}
 
           {genre !== 'All' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-sans font-semibold tracking-normal bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
               <span>{getGenreLabel(genre)}</span>
               <button
                 type="button"
@@ -557,7 +557,7 @@ export function FilterPanel({
           )}
 
           {tag !== 'All' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-sans font-semibold tracking-normal bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
               <Hash className="w-3.5 h-3.5" />
               <span>
                 {t(lang, 'filteredByTag')}: #{getTagLabel(tag)}

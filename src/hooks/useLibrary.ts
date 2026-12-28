@@ -7,7 +7,7 @@ const DEFAULT_PROFILE_ID = 'default';
 const STORAGE_LIBRARY_KEY = 'omnivault_v2_library';
 const STORAGE_DIRTY_KEY = 'omnivault_v2_dirty';
 const STORAGE_LAST_MOD_KEY = 'omnivault_v2_last_modified';
-const STORAGE_TAXONOMY_CLEANED_KEY = 'omnivault_v2_data_cleaned_v2';
+const STORAGE_TAXONOMY_CLEANED_KEY = 'omnivault_v2_data_cleaned_v3';
 const STORAGE_PROFILES_KEY = 'omnivault_v2_profiles_v1';
 const STORAGE_ACTIVE_PROFILE_KEY = 'omnivault_v2_active_profile_v1';
 
@@ -251,13 +251,12 @@ export function useLibrary(onStorageError?: () => void) {
 
         // One-time safe cleanup persistence for existing localStorage libraries
         try {
-          if (
-            profileId === DEFAULT_PROFILE_ID &&
-            localStorage.getItem(STORAGE_TAXONOMY_CLEANED_KEY) !== 'true'
-          ) {
+          const cleanedFlagKey = `${STORAGE_TAXONOMY_CLEANED_KEY}_${profileId}`;
+          if (localStorage.getItem(cleanedFlagKey) !== 'true') {
+            const keys = getSlotKeys(profileId);
             const payload = buildLibraryPayload(localData.items, localData.lastModified);
-            localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(payload));
-            localStorage.setItem(STORAGE_TAXONOMY_CLEANED_KEY, 'true');
+            localStorage.setItem(keys.libraryKey, JSON.stringify(payload));
+            localStorage.setItem(cleanedFlagKey, 'true');
           }
         } catch {
           // Ignore storage errors

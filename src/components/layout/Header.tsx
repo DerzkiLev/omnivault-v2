@@ -87,9 +87,14 @@ export function Header({
                 <Layers className="w-5 h-5 text-indigo-400 group-hover:text-white transition-colors" />
               </div>
             </div>
-            <span className="font-display font-extrabold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
-              OmniVault
-            </span>
+            <div className="flex flex-col leading-none">
+              <span className="font-display font-extrabold text-base sm:text-lg leading-tight tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
+                OmniWorld
+              </span>
+              <span className="text-[10px] leading-none text-slate-400 whitespace-nowrap mt-0.5">
+                by Kasatka
+              </span>
+            </div>
           </button>
 
           {/* Desktop Navigation Tabs */}

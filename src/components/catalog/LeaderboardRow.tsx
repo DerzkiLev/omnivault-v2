@@ -7,6 +7,7 @@ import type { Language, MediaItem } from '@/types/media';
 import { getItemAuditIssues, type AuditIssue } from '@/utils/auditUtils';
 import {
   formatMovieDuration,
+  formatScore,
   formatSeasonsEpisodes,
   getCreatorSubtitle,
   getDisplayTitle,
@@ -31,7 +32,8 @@ export const LeaderboardRow = memo(function LeaderboardRow({
   const displayTitle = getDisplayTitle(item, lang);
   const secondaryTitle = getSecondaryTitle(item, lang);
   const creator = getCreatorSubtitle(item, lang);
-  const myScore = item.myRating > 0 ? item.myRating.toFixed(1) : '—';
+  const myScore = formatScore(item.myRating);
+  const authScore = formatScore(item.authorityRating);
   const movieRuntime = item.category === 'movie' ? formatMovieDuration(item.duration, lang) : '';
   const seriesEpInfo =
     item.category === 'series' || item.category === 'anime'
@@ -84,10 +86,14 @@ export const LeaderboardRow = memo(function LeaderboardRow({
           <CategoryBadge category={item.category} subType={item.subType} lang={lang} compact />
           <span className="text-xs font-mono text-slate-400 tabular-nums">• {item.year ?? '—'}</span>
           {movieRuntime && (
-            <span className="text-[11px] font-mono text-indigo-300">• {movieRuntime}</span>
+            <span className="text-[11px] font-mono text-indigo-300 whitespace-nowrap shrink-0 tabular-nums">
+              • {movieRuntime}
+            </span>
           )}
           {seriesEpInfo && (
-            <span className="text-[11px] font-mono text-purple-300">• {seriesEpInfo}</span>
+            <span className="text-[11px] font-mono text-purple-300 whitespace-nowrap shrink-0 tabular-nums">
+              • {seriesEpInfo}
+            </span>
           )}
           {item.category === 'game' && item.platform && (
             <PlatformBadge platform={item.platform} small />
@@ -102,10 +108,10 @@ export const LeaderboardRow = memo(function LeaderboardRow({
           <p className="text-[11px] text-indigo-300/80 truncate">{secondaryTitle}</p>
         )}
         <p className="text-xs text-slate-400 truncate mt-0.5">{creator}</p>
-        {item.authorityRating ? (
+        {item.authorityRating > 0 ? (
           <p className="text-[11px] font-mono text-cyan-400/90 mt-1 sm:hidden tabular-nums truncate">
             {item.authoritySource || 'Critic'}:{' '}
-            <span className="text-slate-200 font-bold">{String(item.authorityRating)}</span>
+            <span className="text-slate-200 font-bold">{authScore}</span>
           </p>
         ) : null}
         {auditIssues.length > 0 && (
@@ -132,7 +138,7 @@ export const LeaderboardRow = memo(function LeaderboardRow({
             {item.authoritySource || 'Critic'}
           </span>
           <span className="text-right font-mono font-bold text-sm text-slate-100 tabular-nums">
-            {item.authorityRating ? String(item.authorityRating) : '—'}
+            {authScore}
           </span>
         </div>
         <div className="w-[76px] sm:w-[86px] h-[38px] sm:h-[40px] px-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center gap-1.5 shrink-0">

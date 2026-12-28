@@ -44,11 +44,69 @@ export const TAG_TRANSLATIONS: Record<string, string> = {
   'Weekend Watch': 'На выходные',
 };
 
-export function normalizeTaxonomyKey(raw: string): string {
-  return (raw || '')
-    .trim()
-    .toLowerCase()
+const ACRONYM_LABELS = new Set([
+  'RPG',
+  'VR',
+  'MMO',
+  'MMORPG',
+  'DLC',
+  'FPS',
+  'RTS',
+  'YA',
+  'AI',
+  'UI',
+]);
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
+
+function collapseSpacedLetters(input: string): string {
+  const parts = input.split(' ').filter(Boolean);
+  if (parts.length >= 4 && parts.every((p) => /^[A-Za-zА-Яа-яЁё]$/u.test(p))) {
+    return parts.join('');
+  }
+  return input;
+}
+
+export function sanitizeTaxonomyLabel(raw: string): string {
+  if (!raw) return '';
+  const decoded = decodeHtmlEntities(String(raw));
+  const stripped = decoded
+    .replace(/<\/?[a-z!][^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/<\/?[a-z][^>]*$/gi, ' ')
+    .replace(/\u00A0/g, ' ')
     .replace(/^#+/, '')
+    .replace(/^\s*\d+[.):\-\s]+(?=[A-Za-zА-Яа-яЁё])/u, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.,;:!?<>|]+|[.,;:!?<>|]+$/g, '')
+    .trim();
+
+  return collapseSpacedLetters(stripped);
+}
+
+export function normalizeLabelCase(label: string): string {
+  const clean = (label || '').trim();
+  if (!clean) return '';
+  const upper = clean.toUpperCase();
+  if (ACRONYM_LABELS.has(upper)) return upper;
+  const first = clean.charAt(0);
+  if (first !== first.toUpperCase()) {
+    return first.toUpperCase() + clean.slice(1);
+  }
+  return clean;
+}
+
+export function normalizeTaxonomyKey(raw: string): string {
+  return sanitizeTaxonomyLabel(raw)
+    .toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/[\s,_/\\–—-]+/g, ' ')
     .replace(/^[.,;:!?"'()[\]]+|[.,;:!?"'()[\]]+$/g, '')
@@ -127,9 +185,10 @@ const CHRONO_CENTURY_PATTERNS: RegExp[] = [
 ];
 
 export function isJunkGenre(raw: string): boolean {
-  const trimmed = (raw || '').trim();
+  const trimmed = sanitizeTaxonomyLabel(raw);
   if (!trimmed) return true;
   if (trimmed.length < 2 || trimmed.length > 32) return true;
+  if (/[<>]|\bid=|\bxmlns\b/i.test(trimmed)) return true;
   if (trimmed.includes('--') || trimmed.includes(':')) return true;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
@@ -242,6 +301,22 @@ const MANUAL_ALIASES: Record<string, string> = {
   'political fiction': 'Political',
   'gothic fiction': 'Gothic',
   'short stories': 'Short Stories',
+  'epic fiction': 'Epic Fantasy',
+  'эпическая фантастика': 'Epic Fantasy',
+  'fiction fantasy epic': 'Epic Fantasy',
+  'millitary fiction': 'Military',
+  'military fiction': 'Military',
+  'philosophical fiction': 'Philosophy',
+  'psychological realism': 'Psychological',
+  'world politics': 'Political',
+  politics: 'Political',
+  'computer hackers': 'Hackers',
+  'kings and rulers': 'Kings and Rulers',
+  'короли и правители': 'Kings and Rulers',
+  'artifical hibernation': 'Sci-Fi',
+  'scientists fiction': 'Sci-Fi',
+  'europe history': 'Historical',
+  обоснование: 'Reasoning',
 };
 
 for (const [alias, canonical] of Object.entries(MANUAL_ALIASES)) {
@@ -262,7 +337,7 @@ for (const [en, ru] of Object.entries(TAG_TRANSLATIONS)) {
 }
 
 export function canonicalizeGenre(raw: string): string | null {
-  const cleanedWhitespace = (raw || '').trim().replace(/\s+/g, ' ');
+  const cleanedWhitespace = sanitizeTaxonomyLabel(raw);
   if (!cleanedWhitespace || isJunkGenre(cleanedWhitespace)) return null;
 
   const key = normalizeTaxonomyKey(cleanedWhitespace);
@@ -271,7 +346,7 @@ export function canonicalizeGenre(raw: string): string | null {
   const canonical = GENRE_CANONICAL_BY_KEY.get(key);
   if (canonical) return canonical;
 
-  return cleanedWhitespace;
+  return normalizeLabelCase(cleanedWhitespace);
 }
 
 export function cleanGenres(raw: unknown): string[] {
@@ -309,12 +384,12 @@ export function cleanTags(raw: unknown): string[] {
 
   for (const entry of list) {
     const rawStr = typeof entry === 'string' ? entry : entry == null ? '' : String(entry);
-    const cleaned = rawStr.trim().replace(/^#+/, '').replace(/\s+/g, ' ').trim();
+    const cleaned = sanitizeTaxonomyLabel(rawStr);
     if (!cleaned || isJunkGenre(cleaned)) continue;
     const key = normalizeTaxonomyKey(cleaned);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push(cleaned);
+    out.push(normalizeLabelCase(cleaned));
   }
 
   return out;

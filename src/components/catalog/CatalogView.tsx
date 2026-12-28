@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LayoutGrid, List, SearchX } from 'lucide-react';
 import { LeaderboardRow } from '@/components/catalog/LeaderboardRow';
 import { MediaCard } from '@/components/catalog/MediaCard';
@@ -6,7 +6,7 @@ import type { ViewMode } from '@/hooks/useMediaFilters';
 import { t } from '@/i18n/translations';
 import type { ActiveTab, Language, MediaItem } from '@/types/media';
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 30;
 
 interface CatalogViewProps {
   lang: Language;
@@ -38,33 +38,13 @@ export function CatalogView({
   onResetFilters,
 }: CatalogViewProps) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // Reset pagination whenever filtered list changes
+  // Reset pagination whenever category, view mode, or filtered list changes
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [items]);
+  }, [items, activeCategory, viewMode]);
 
   const hasMore = visibleCount < items.length;
-
-  useEffect(() => {
-    if (!hasMore) return;
-    const node = sentinelRef.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleCount((prev) => Math.min(items.length, prev + PAGE_SIZE));
-        }
-      },
-      { rootMargin: '400px' },
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, items.length]);
-
   const visibleItems = items.slice(0, visibleCount);
   const isListMode = activeCategory === 'leaderboard' || viewMode === 'compact';
   const showToolbar = hasActiveFilters || activeCategory !== 'leaderboard';
@@ -170,23 +150,34 @@ export function CatalogView({
         </div>
       )}
 
-      {/* Progressive Render Sentinel & Controls */}
-      {hasMore && (
-        <div ref={sentinelRef} className="pt-4 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((prev) => Math.min(items.length, prev + PAGE_SIZE))}
-            className="px-5 py-2.5 rounded-xl bg-vault-800 hover:bg-vault-700 border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 transition-colors"
-          >
-            {t(lang, 'loadMoreBtn')} ({visibleCount} / {items.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setVisibleCount(items.length)}
-            className="px-4 py-2.5 rounded-xl bg-vault-900 hover:bg-vault-800 border border-white/10 text-xs font-medium text-slate-400 hover:text-white transition-colors"
-          >
-            {t(lang, 'showAllBtn')}
-          </button>
+      {/* Bottom Pagination Bar */}
+      {items.length > 0 && (
+        <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <p className="text-xs sm:text-sm text-slate-400 tabular-nums">
+            {t(lang, 'showingResults')}{' '}
+            <span className="text-white font-semibold">{visibleItems.length}</span>{' '}
+            {t(lang, 'ofTotal')}{' '}
+            <span className="text-white font-semibold">{items.length}</span>
+          </p>
+
+          {hasMore && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => Math.min(items.length, prev + PAGE_SIZE))}
+                className="px-5 py-2.5 rounded-xl bg-vault-800 hover:bg-vault-700 border border-white/10 text-xs sm:text-sm font-semibold text-slate-200 transition-colors"
+              >
+                {t(lang, 'loadMoreBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(items.length)}
+                className="px-4 py-2.5 rounded-xl bg-vault-900 hover:bg-vault-800 border border-white/10 text-xs font-medium text-slate-300 hover:text-white transition-colors"
+              >
+                {t(lang, 'showAllBtn')}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

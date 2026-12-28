@@ -78,16 +78,24 @@ export function getNormalizedAuthScore(item: MediaItem): number {
   return val > 10 ? val / 10 : val;
 }
 
+export function formatScore(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return '—';
+  }
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 export function formatMovieDuration(minutes: number | null, lang: Language): string {
   if (!minutes || minutes <= 0) return '';
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  const hUnit = t(lang, 'hoursShort');
-  const mUnit = t(lang, 'minsShort');
+  const hUnit = lang === 'ru' ? 'ч' : 'h';
+  const mUnit = lang === 'ru' ? 'м' : 'm';
 
-  if (h > 0 && m > 0) return `${h} ${hUnit} ${m} ${mUnit}`;
-  if (h > 0) return `${h} ${hUnit}`;
-  return `${minutes} ${mUnit}`;
+  if (h > 0 && m > 0) return `${h}${hUnit} ${m}${mUnit}`;
+  if (h > 0) return `${h}${hUnit}`;
+  return `${minutes}${mUnit}`;
 }
 
 export function formatSeasonsEpisodes(item: MediaItem, lang: Language): string {

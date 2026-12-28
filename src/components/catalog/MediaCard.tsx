@@ -7,6 +7,7 @@ import type { Language, MediaItem } from '@/types/media';
 import { getItemAuditIssues, type AuditIssue } from '@/utils/auditUtils';
 import {
   formatMovieDuration,
+  formatScore,
   formatSeasonsEpisodes,
   getCreatorSubtitle,
   getDisplayTitle,
@@ -33,8 +34,8 @@ export const MediaCard = memo(function MediaCard({
   const displayTitle = getDisplayTitle(item, lang);
   const secondaryTitle = getSecondaryTitle(item, lang);
   const creator = getCreatorSubtitle(item, lang);
-  const myScore = item.myRating > 0 ? item.myRating.toFixed(1) : '—';
-  const authScore = item.authorityRating > 0 ? item.authorityRating : '—';
+  const myScore = formatScore(item.myRating);
+  const authScore = formatScore(item.authorityRating);
   const movieRuntime = item.category === 'movie' ? formatMovieDuration(item.duration, lang) : '';
   const seriesEpInfo =
     item.category === 'series' || item.category === 'anime'
@@ -105,22 +106,22 @@ export const MediaCard = memo(function MediaCard({
       {/* Card Metadata Body */}
       <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
         <div>
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-400 font-mono mb-1">
-            <div className="flex items-center gap-1.5">
-              <span>{item.year ?? '—'}</span>
+          <div className="flex items-center justify-between gap-2 min-w-0 text-xs text-slate-400 font-mono mb-1">
+            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <span className="tabular-nums">{item.year ?? '—'}</span>
               {movieRuntime && (
-                <span className="text-indigo-300 font-sans text-[11px] flex items-center gap-0.5">
-                  <Clock className="w-3 h-3" />
+                <span className="text-indigo-300 font-sans text-[11px] inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 tabular-nums">
+                  <Clock className="w-3 h-3 shrink-0" />
                   {movieRuntime}
                 </span>
               )}
               {seriesEpInfo && (
-                <span className="text-purple-300 font-sans text-[11px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30">
+                <span className="text-purple-300 font-sans text-[11px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 whitespace-nowrap shrink-0 tabular-nums">
                   {seriesEpInfo}
                 </span>
               )}
             </div>
-            <span className="truncate max-w-[130px] text-slate-300 font-sans font-medium">
+            <span className="min-w-0 flex-1 text-right truncate text-slate-300 font-sans font-medium">
               {creator}
             </span>
           </div>
@@ -142,7 +143,7 @@ export const MediaCard = memo(function MediaCard({
               <span
                 key={genre}
                 title={label !== genre ? genre : undefined}
-                className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-vault-800/90 text-slate-300 border border-white/5"
+                className="px-2 py-0.5 rounded-md text-[10px] font-sans font-medium tracking-normal bg-vault-800/90 text-slate-300 border border-white/5"
               >
                 {label}
               </span>
@@ -159,7 +160,7 @@ export const MediaCard = memo(function MediaCard({
               <span
                 key={`tag-${tg}`}
                 title={display !== tg ? tg : undefined}
-                className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/20"
+                className="px-2 py-0.5 rounded-md text-[10px] font-sans font-medium tracking-normal bg-cyan-500/10 text-cyan-300 border border-cyan-500/20"
               >
                 #{display}
               </span>

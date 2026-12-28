@@ -27,6 +27,7 @@ import type { Language, MediaItem } from '@/types/media';
 import {
   extractYouTubeId,
   formatMovieDuration,
+  formatScore,
   getDisplayTitle,
   getSecondaryTitle,
   isDirectVideoUrl,
@@ -62,7 +63,8 @@ export function DetailModal({
 
   const displayTitle = getDisplayTitle(item, lang);
   const secondaryTitle = getSecondaryTitle(item, lang);
-  const myScore = item.myRating > 0 ? item.myRating.toFixed(1) : '—';
+  const myScore = formatScore(item.myRating);
+  const authScore = formatScore(item.authorityRating);
   const movieRuntime = item.category === 'movie' ? formatMovieDuration(item.duration, lang) : '';
   const ytId = extractYouTubeId(item.trailerUrl);
   const directVideo = isDirectVideoUrl(item.trailerUrl);
@@ -209,7 +211,7 @@ export function DetailModal({
                             onClose();
                             onFilterByGenre(genre);
                           }}
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-vault-800 hover:bg-indigo-600/30 text-slate-200 border border-white/10 transition-colors"
+                          className="px-2.5 py-1 rounded-lg text-xs font-sans font-medium tracking-normal bg-vault-800 hover:bg-indigo-600/30 text-slate-200 border border-white/10 transition-colors"
                         >
                           {label}
                         </button>
@@ -226,7 +228,7 @@ export function DetailModal({
                             onClose();
                             onFilterByTag(tg);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-sans font-medium tracking-normal bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors"
                         >
                           <Hash className="w-3 h-3" />
                           <span>{display}</span>
@@ -264,7 +266,7 @@ export function DetailModal({
                       {item.authoritySource || t(lang, 'criticScoreLabel')}
                     </span>
                     <span className="font-mono font-extrabold text-2xl text-cyan-300 tabular-nums leading-none mt-0.5 block">
-                      {item.authorityRating > 0 ? item.authorityRating : '—'}
+                      {authScore}
                     </span>
                   </div>
                   <Award className="w-7 h-7 text-cyan-400" />

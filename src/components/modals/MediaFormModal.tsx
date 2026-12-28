@@ -776,7 +776,7 @@ export function MediaFormModal({
               <div className="w-40 sm:w-full aspect-[2/3] rounded-2xl overflow-hidden bg-vault-950 border border-white/10 shadow-lg relative">
                 <PosterImage
                   src={poster}
-                  alt={title || 'OmniVault'}
+                  alt={title || 'OmniWorld'}
                   category={category}
                   className="w-full h-full object-cover"
                 />
@@ -1337,7 +1337,7 @@ export function MediaFormModal({
                 <button
                   type="button"
                   onClick={() => setShowRareGenres((prev) => !prev)}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-mono text-indigo-300 bg-vault-900 hover:bg-vault-800 border border-indigo-500/30 transition-colors"
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-sans font-medium tracking-normal text-indigo-300 bg-vault-900 hover:bg-vault-800 border border-indigo-500/30 transition-colors"
                 >
                   {showRareGenres
                     ? t(lang, 'hideRareBtn')
@@ -1431,7 +1431,7 @@ export function MediaFormModal({
                           <span
                             key={tg}
                             title={display !== tg ? tg : undefined}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-sans font-medium tracking-normal bg-cyan-500/20 text-cyan-200 border border-cyan-500/40"
                           >
                             #{display}
                             <button
@@ -1458,7 +1458,7 @@ export function MediaFormModal({
                             type="button"
                             title={display !== tg ? tg : undefined}
                             onClick={() => addTag(tg)}
-                            className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-vault-900 text-slate-300 hover:text-cyan-300 border border-white/10 transition-colors"
+                            className="px-2 py-0.5 rounded-full text-[11px] font-sans font-medium tracking-normal bg-vault-900 text-slate-300 hover:text-cyan-300 border border-white/10 transition-colors"
                           >
                             + #{display}
                           </button>

@@ -1,5 +1,11 @@
 import type { Language } from '@/types/media';
-import { lookupTagTranslation, normalizeTaxonomyKey } from '@/utils/genreUtils';
+import {
+  isJunkGenre,
+  lookupTagTranslation,
+  normalizeLabelCase,
+  normalizeTaxonomyKey,
+  sanitizeTaxonomyLabel,
+} from '@/utils/genreUtils';
 
 const CACHE_STORAGE_KEY = 'omnivault_v2_label_i18n_cache';
 const ENABLED_STORAGE_KEY = 'omnivault_v2_auto_translate_labels';
@@ -17,15 +23,46 @@ function hasCyrillic(str: string): boolean {
   return /[А-Яа-яЁё]/.test(str);
 }
 
+function sanitizeTranslatedValue(raw: string, targetLang: Language): string | null {
+  if (!raw || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(raw)) return null;
+  const cleaned = sanitizeTaxonomyLabel(raw);
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 48) return null;
+  if (isJunkGenre(cleaned)) return null;
+  if (targetLang === 'ru' && !hasCyrillic(cleaned)) return null;
+  if (targetLang === 'en' && hasCyrillic(cleaned)) return null;
+  return normalizeLabelCase(cleaned);
+}
+
 function readCache(): LabelCacheShape {
   try {
     const raw = localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return { ru: {}, en: {} };
     const parsed = JSON.parse(raw) as Partial<LabelCacheShape>;
-    return {
-      ru: parsed.ru && typeof parsed.ru === 'object' ? parsed.ru : {},
-      en: parsed.en && typeof parsed.en === 'object' ? parsed.en : {},
-    };
+    const next: LabelCacheShape = { ru: {}, en: {} };
+    let dirty = false;
+
+    for (const langKey of ['ru', 'en'] as const) {
+      const sourceMap = parsed[langKey];
+      if (!sourceMap || typeof sourceMap !== 'object') continue;
+      for (const [origKey, origVal] of Object.entries(sourceMap)) {
+        const cleanKey = normalizeTaxonomyKey(origKey);
+        const cleanVal =
+          typeof origVal === 'string' ? sanitizeTranslatedValue(origVal, langKey) : null;
+        if (!cleanKey || !cleanVal) {
+          dirty = true;
+          continue;
+        }
+        if (cleanKey !== origKey || cleanVal !== origVal) {
+          dirty = true;
+        }
+        next[langKey][cleanKey] = cleanVal;
+      }
+    }
+
+    if (dirty) {
+      writeCache(next);
+    }
+    return next;
   } catch {
     return { ru: {}, en: {} };
   }
@@ -90,13 +127,8 @@ async function fetchSingleTranslation(text: string, targetLang: Language): Promi
     };
     if (json.responseStatus !== 200) return null;
 
-    const translated = (json.responseData?.translatedText || '').trim();
-    if (!translated) return null;
-    if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) return null;
-    if (translated.length > 48) return null;
-    if (targetLang === 'ru' && !hasCyrillic(translated)) return null;
-    if (targetLang === 'en' && hasCyrillic(translated)) return null;
-    return translated;
+    const rawTranslated = (json.responseData?.translatedText || '').trim();
+    return sanitizeTranslatedValue(rawTranslated, targetLang);
   } catch {
     return null;
   } finally {

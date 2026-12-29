@@ -175,3 +175,51 @@ input[type='range'].rating-slider-auth::-moz-range-thumb {
   box-shadow: 0 0 12px rgba(6, 182, 212, 0.85);
   border: 2.5px solid #ffffff;
 }
+
+@keyframes winter-snowfall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 12px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--snow-drift, 12px) * -0.5), 112vh, 0);
+  }
+}
+
+.winter-snowflake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  will-change: transform;
+  animation: winter-snowfall linear infinite;
+}
+
+@keyframes winter-bulb-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.winter-bulb {
+  animation: winter-bulb-twinkle 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snowflake {
+    animation: none;
+    display: none;
+  }
+
+  .winter-bulb {
+    animation: none;
+    opacity: 0.85;
+  }
+}

@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { CatalogView } from '@/components/catalog/CatalogView';
 import { LeaderboardHeader } from '@/components/catalog/LeaderboardHeader';
 import { ToastContainer } from '@/components/common/ToastContainer';
+import { WinterSnow } from '@/components/common/WinterSnow';
 import { FilterPanel } from '@/components/filters/FilterPanel';
 import { Header } from '@/components/layout/Header';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
@@ -18,10 +19,19 @@ import { useToasts } from '@/hooks/useToasts';
 import { t } from '@/i18n/translations';
 import type { Language, MediaCategory, MediaItem } from '@/types/media';
 
+const STORAGE_WINTER_MODE_KEY = 'omnivault_v2_winter_mode';
+
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('omnivault_lang');
     return saved === 'en' ? 'en' : 'ru';
+  });
+  const [winterMode, setWinterMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_WINTER_MODE_KEY) === 'true';
+    } catch {
+      return false;
+    }
   });
 
   const { toasts, showToast, dismissToast } = useToasts();
@@ -80,6 +90,14 @@ export default function App() {
     document.documentElement.lang = lang;
     localStorage.setItem('omnivault_lang', lang);
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_WINTER_MODE_KEY, winterMode ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [winterMode]);
 
   useEffect(() => {
     const hasOpenModal = Boolean(
@@ -179,14 +197,18 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col pb-20 lg:pb-10 overflow-x-clip">
+      {winterMode && <WinterSnow />}
+
       <Header
         lang={lang}
         activeCategory={filters.activeCategory}
         categoryCounts={filters.categoryCounts}
         hasLocalEdits={hasLocalEdits}
+        winterMode={winterMode}
         activeProfileName={activeProfile.name}
         onSelectCategory={filters.setCategory}
         onToggleLang={handleToggleLang}
+        onToggleWinterMode={() => setWinterMode((prev) => !prev)}
         onOpenTonightModal={() => setTonightModalOpen(true)}
         onOpenDataModal={() => setDataModalOpen(true)}
         onOpenAddModal={() => setFormModalState({ open: true, editItem: null })}

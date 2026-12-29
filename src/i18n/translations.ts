@@ -14,6 +14,9 @@ export const TRANSLATIONS = {
     dataCenterBtn: 'Data / Backup',
     addTitleBtn: '+ Add Title',
     localEditsBadge: 'Local edits saved',
+    winterModeTitle: 'Winter Mode',
+    winterModeEnable: 'Enable Winter Mode',
+    winterModeDisable: 'Disable Winter Mode',
 
     searchPlaceholder:
       'Search in EN, RU, or Romaji (title, director, actor, studio, author, #tag)...',
@@ -320,6 +323,9 @@ export const TRANSLATIONS = {
     dataCenterBtn: 'Данные / Бэкап',
     addTitleBtn: '+ Добавить тайтл',
     localEditsBadge: 'Есть локальные правки',
+    winterModeTitle: 'Зимний режим',
+    winterModeEnable: 'Включить зимний режим',
+    winterModeDisable: 'Выключить зимний режим',
 
     searchPlaceholder:
       'Поиск на RU, EN или Ромадзи (название, режиссёр, актёры, студия, автор, #тег)...',
